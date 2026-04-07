@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+  * { margin: 0; padding: 0; }
+  body { background: #050508; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<script>
+const PALETTE = {primary:'#7c3aed',secondary:'#06b6d4',tertiary:'#f0abfc',accent:'#84cc16',background:'#050508'};
+let targetPalette = {...PALETTE};
+let currentPalette = {...PALETTE};
+function lerpColor(a,b,t){const pa=parseInt,r=pa(a.slice(1,3),16),g=pa(a.slice(3,5),16),bl=pa(a.slice(5,7),16),r2=pa(b.slice(1,3),16),g2=pa(b.slice(3,5),16),b2=pa(b.slice(5,7),16);const rr=Math.round(r+(r2-r)*t),gg=Math.round(g+(g2-g)*t),bb=Math.round(bl+(b2-bl)*t);return '#'+[rr,gg,bb].map(x=>Math.max(0,Math.min(255,x)).toString(16).padStart(2,'0')).join('');}
+function applyPalette(c){targetPalette={primary:c[0],secondary:c[1],tertiary:c[2],accent:c[3],background:c[4]};}
+window.addEventListener('message',e=>{if(e.data&&e.data.type==='palette')applyPalette(e.data.colors);});
+function hexToVec3(hex){const r=parseInt(hex.slice(1,3),16)/255,g=parseInt(hex.slice(3,5),16)/255,b=parseInt(hex.slice(5,7),16)/255;return[r,g,b];}
+
+const canvas = document.getElementById('canvas');
+const gl = canvas.getContext('webgl2');
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+window.addEventListener('resize', resize);
+resize();
+
+let mouseX = 0.5, mouseY = 0.5;
+canvas.addEventListener('mousemove', e => { mouseX = e.clientX / canvas.width; mouseY = e.clientY / canvas.height; });
+canvas.addEventListener('touchmove', e => { e.preventDefault(); mouseX = e.touches[0].clientX / canvas.width; mouseY = e.touches[0].clientY / canvas.height; });
+
+const vsSource = `#version 300 es
+in vec2 aPos;
+out vec2 vUv;
+void main(){
+  vUv = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+const fsSource = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform float uTime;
+uniform vec2 uResolution;
+uniform vec2 uMouse;
+uniform vec3 uPrimary;
+uniform vec3 uSecondary;
+uniform vec3 uTertiary;
+uniform vec3 uAccent;
+uniform vec3 uBackground;
+
+vec3 hash33(vec3 p){
+  p = vec3(dot(p,vec3(127.1,311.7,74.7)),
+            dot(p,vec3(269.5,183.3,246.1)),
+            dot(p,vec3(113.5,271.9,124.6)));
+  return -1.0 + 2.0 * fract(sin(p) * 43758.5453123);
+}
+
+float gnoise(vec3 p){
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  vec3 u = f*f*(3.0-2.0*f);
+
+  return mix(mix(mix(dot(hash33(i+vec3(0,0,0)),f-vec3(0,0,0)),
+                     dot(hash33(i+vec3(1,0,0)),f-vec3(1,0,0)),u.x),
+                 mix(dot(hash33(i+vec3(0,1,0)),f-vec3(0,1,0)),
+                     dot(hash33(i+vec3(1,1,0)),f-vec3(1,1,0)),u.x),u.y),
+             mix(mix(dot(hash33(i+vec3(0,0,1)),f-vec3(0,0,1)),
+                     dot(hash33(i+vec3(1,0,1)),f-vec3(1,0,1)),u.x),
+                 mix(dot(hash33(i+vec3(0,1,1)),f-vec3(0,1,1)),
+                     dot(hash33(i+vec3(1,1,1)),f-vec3(1,1,1)),u.x),u.y),u.z);
+}
+
+float fbm(vec3 p){
+  float v = 0.0, a = 0.5;
+  for(int i = 0; i < 5; i++){
+    v += a * gnoise(p);
+    p *= 2.0;
+    a *= 0.5;
+  }
+  return v;
+}
+
+float smokeDensity(vec3 p, float t){
+  vec3 wind = vec3(sin(t*0.3)*0.5, t*0.4 + sin(t*0.2)*0.2, cos(t*0.2)*0.3);
+  vec3 q = p - wind;
+
+  float shape = 1.0 - length(p - vec3(0.0, -0.2, 0.0)) * 0.8;
+  shape = max(shape, 0.0);
+
+  float buoyancy = max(0.0, 0.5 - p.y) * 0.5;
+
+  float turb = fbm(q * 3.0 + t * 0.3) * 0.5;
+  turb += fbm(q * 6.0 - t * 0.5) * 0.25;
+
+  float d = shape + turb + buoyancy;
+
+  float r = length(p.xz);
+  d *= smoothstep(1.5, 0.0, r);
+  d *= smoothstep(-1.5, 0.0, p.y) * smoothstep(2.0, 0.5, p.y);
+
+  return max(d, 0.0);
+}
+
+void main(){
+  vec2 uv = (vUv - 0.5) * vec2(uResolution.x / uResolution.y, 1.0);
+
+  float camAngle = uMouse.x * 6.28318 - 3.14159;
+  float camPitch = (uMouse.y - 0.5) * 1.5;
+  vec3 camPos = vec3(sin(camAngle) * 3.0, 1.0 + camPitch, cos(camAngle) * 3.0);
+  vec3 target = vec3(0.0, 0.3, 0.0);
+  vec3 fwd = normalize(target - camPos);
+  vec3 right = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
+  vec3 up = cross(right, fwd);
+
+  vec3 rd = normalize(fwd + uv.x * right + uv.y * up);
+
+  float tNear = 0.0, tFar = 8.0;
+  int steps = 64;
+  float stepSize = (tFar - tNear) / float(steps);
+
+  vec3 accColor = vec3(0.0);
+  float accAlpha = 0.0;
+
+  for(int i = 0; i < 64; i++){
+    if(accAlpha > 0.95) break;
+    float t = tNear + (float(i) + 0.5) * stepSize;
+    vec3 pos = camPos + rd * t;
+
+    float density = smokeDensity(pos, uTime);
+    if(density < 0.01) continue;
+
+    float h = (pos.y + 1.0) * 0.5;
+    vec3 smokeCol;
+    if(h < 0.3){
+      smokeCol = mix(uBackground * 2.0, uPrimary, h / 0.3);
+    } else if(h < 0.6){
+      smokeCol = mix(uPrimary, uTertiary, (h - 0.3) / 0.3);
+    } else {
+      smokeCol = mix(uTertiary, uSecondary, (h - 0.6) / 0.4);
+    }
+
+    vec3 lightDir = normalize(vec3(0.5, 1.0, 0.3));
+    float lightStep = 0.2;
+    float shadow = 0.0;
+    for(int j = 1; j <= 4; j++){
+      vec3 lp = pos + lightDir * lightStep * float(j);
+      shadow += smokeDensity(lp, uTime) * 0.15;
+    }
+    float lightAtten = exp(-shadow);
+
+    smokeCol *= 0.3 + 0.7 * lightAtten;
+
+    float hotspot = smoothstep(0.5, 0.0, length(pos.xz)) * smoothstep(0.3, -0.5, pos.y);
+    smokeCol += uAccent * hotspot * density * 2.0;
+
+    float alpha = density * stepSize * 3.0;
+    alpha = min(alpha, 1.0);
+
+    accColor += smokeCol * alpha * (1.0 - accAlpha);
+    accAlpha += alpha * (1.0 - accAlpha);
+  }
+
+  vec3 bg = uBackground;
+  vec3 finalColor = accColor + bg * (1.0 - accAlpha);
+
+  fragColor = vec4(finalColor, 1.0);
+}`;
+
+function createShader(type, source) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, source);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error(gl.getShaderInfoLog(s));
+    return null;
+  }
+  return s;
+}
+
+const vs = createShader(gl.VERTEX_SHADER, vsSource);
+const fs = createShader(gl.FRAGMENT_SHADER, fsSource);
+const program = gl.createProgram();
+gl.attachShader(program, vs);
+gl.attachShader(program, fs);
+gl.linkProgram(program);
+
+if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+  console.error(gl.getProgramInfoLog(program));
+}
+
+const aPos = gl.getAttribLocation(program, 'aPos');
+const uTime = gl.getUniformLocation(program, 'uTime');
+const uResolution = gl.getUniformLocation(program, 'uResolution');
+const uMouse = gl.getUniformLocation(program, 'uMouse');
+const uPrimary = gl.getUniformLocation(program, 'uPrimary');
+const uSecondary = gl.getUniformLocation(program, 'uSecondary');
+const uTertiary = gl.getUniformLocation(program, 'uTertiary');
+const uAccent = gl.getUniformLocation(program, 'uAccent');
+const uBackground = gl.getUniformLocation(program, 'uBackground');
+
+const quad = new Float32Array([-1,-1, 1,-1, -1,1, 1,1]);
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+
+let time = 0;
+
+function loop() {
+  Object.keys(currentPalette).forEach(k => { currentPalette[k] = lerpColor(currentPalette[k], targetPalette[k], 0.03); });
+
+  time += 0.016;
+
+  gl.useProgram(program);
+  gl.enableVertexAttribArray(aPos);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+  gl.uniform1f(uTime, time);
+  gl.uniform2f(uResolution, canvas.width, canvas.height);
+  gl.uniform2f(uMouse, mouseX, mouseY);
+
+  const p = hexToVec3(currentPalette.primary);
+  const s = hexToVec3(currentPalette.secondary);
+  const t = hexToVec3(currentPalette.tertiary);
+  const a = hexToVec3(currentPalette.accent);
+  const bg = hexToVec3(currentPalette.background);
+  gl.uniform3f(uPrimary, p[0], p[1], p[2]);
+  gl.uniform3f(uSecondary, s[0], s[1], s[2]);
+  gl.uniform3f(uTertiary, t[0], t[1], t[2]);
+  gl.uniform3f(uAccent, a[0], a[1], a[2]);
+  gl.uniform3f(uBackground, bg[0], bg[1], bg[2]);
+
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>

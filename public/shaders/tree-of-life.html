@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+  * { margin: 0; padding: 0; }
+  body { background: #050508; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<script>
+const PALETTE = {primary:'#7c3aed',secondary:'#06b6d4',tertiary:'#f0abfc',accent:'#84cc16',background:'#050508'};
+let targetPalette = {...PALETTE};
+let currentPalette = {...PALETTE};
+function lerpColor(a,b,t){const pa=parseInt,r=pa(a.slice(1,3),16),g=pa(a.slice(3,5),16),bl=pa(a.slice(5,7),16),r2=pa(b.slice(1,3),16),g2=pa(b.slice(3,5),16),b2=pa(b.slice(5,7),16);const rr=Math.round(r+(r2-r)*t),gg=Math.round(g+(g2-g)*t),bb=Math.round(bl+(b2-bl)*t);return '#'+[rr,gg,bb].map(x=>Math.max(0,Math.min(255,x)).toString(16).padStart(2,'0')).join('');}
+function applyPalette(c){targetPalette={primary:c[0],secondary:c[1],tertiary:c[2],accent:c[3],background:c[4]};}
+window.addEventListener('message',e=>{if(e.data&&e.data.type==='palette')applyPalette(e.data.colors);});
+function hexToVec3(hex){const r=parseInt(hex.slice(1,3),16)/255,g=parseInt(hex.slice(3,5),16)/255,b=parseInt(hex.slice(5,7),16)/255;return[r,g,b];}
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let W, H;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+const MAX_DEPTH = 7;
+const colorKeys = ['primary', 'secondary', 'tertiary', 'accent'];
+
+class Branch {
+  constructor(angle, length, depth, parentAngle) {
+    this.angle = angle;
+    this.length = length;
+    this.depth = depth;
+    this.parentAngle = parentAngle;
+    this.growProgress = 0;
+    this.growSpeed = 0.008 + Math.random() * 0.008;
+    this.sway = Math.random() * Math.PI * 2;
+    this.swayAmp = 0.02 + Math.random() * 0.02;
+    this.swaySpeed = 0.3 + Math.random() * 0.5;
+    this.children = [];
+    this.spawned = false;
+    this.tipGlow = 0;
+  }
+}
+
+let tree = [];
+const rootBranches = 5 + Math.floor(Math.random() * 4);
+const baseAngleStep = (Math.PI * 2) / rootBranches;
+
+for (let i = 0; i < rootBranches; i++) {
+  const angle = baseAngleStep * i + (Math.random() - 0.5) * 0.3;
+  tree.push(new Branch(angle, 60 + Math.random() * 30, 0, 0));
+}
+
+function spawnChildren(branch) {
+  if (branch.depth >= MAX_DEPTH) return;
+  const count = 2 + Math.floor(Math.random() * 2);
+  const spread = 0.4 + Math.random() * 0.3;
+  for (let i = 0; i < count; i++) {
+    const childAngle = branch.angle + (i - (count - 1) / 2) * spread + (Math.random() - 0.5) * 0.2;
+    const childLen = branch.length * (0.65 + Math.random() * 0.15);
+    const child = new Branch(childAngle, childLen, branch.depth + 1, branch.angle);
+    branch.children.push(child);
+    tree.push(child);
+  }
+}
+
+function getEndpoint(cx, cy, branch, time) {
+  const sway = Math.sin(time * branch.swaySpeed + branch.sway) * branch.swayAmp;
+  const a = branch.angle + sway;
+  const r = branch.length * branch.growProgress;
+  return {
+    x: cx + Math.cos(a) * r,
+    y: cy + Math.sin(a) * r,
+    a
+  };
+}
+
+function drawBranch(cx, cy, branch, time) {
+  const sway = Math.sin(time * branch.swaySpeed + branch.sway) * branch.swayAmp;
+  const a = branch.angle + sway;
+  const r = branch.length * branch.growProgress;
+  const ex = cx + Math.cos(a) * r;
+  const ey = cy + Math.sin(a) * r;
+
+  const depthColor = colorKeys[branch.depth % colorKeys.length];
+  const alpha = Math.min(1, branch.growProgress * 2);
+  const lw = Math.max(0.5, (MAX_DEPTH - branch.depth) * 0.8);
+
+  ctx.strokeStyle = currentPalette[depthColor];
+  ctx.globalAlpha = alpha * 0.8;
+  ctx.lineWidth = lw;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(ex, ey);
+  ctx.stroke();
+
+  if (branch.growProgress >= 0.95 && branch.depth < MAX_DEPTH) {
+    branch.tipGlow = Math.max(0, branch.tipGlow - 0.01);
+  } else if (branch.growProgress < 0.95) {
+    branch.tipGlow = 1;
+  }
+
+  if (branch.tipGlow > 0.1) {
+    const glow = ctx.createRadialGradient(ex, ey, 0, ex, ey, 6);
+    glow.addColorStop(0, currentPalette[depthColor]);
+    glow.addColorStop(1, currentPalette[depthColor] + '00');
+    ctx.globalAlpha = branch.tipGlow * 0.6;
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(ex, ey, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.globalAlpha = 1;
+
+  if (branch.growProgress >= 1 && !branch.spawned) {
+    branch.spawned = true;
+    spawnChildren(branch);
+  }
+
+  for (const child of branch.children) {
+    drawBranch(ex, ey, child, time);
+  }
+}
+
+function render(time) {
+  time *= 0.001;
+  Object.keys(currentPalette).forEach(k => { currentPalette[k] = lerpColor(currentPalette[k], targetPalette[k], 0.03); });
+
+  ctx.fillStyle = currentPalette.background;
+  ctx.fillRect(0, 0, W, H);
+
+  const cx = W / 2;
+  const cy = H / 2;
+
+  ctx.globalAlpha = 0.3;
+  const coreGlow = ctx.createRadialGradient(cx, cy, 0, cx, cy, 40);
+  coreGlow.addColorStop(0, currentPalette.primary);
+  coreGlow.addColorStop(1, currentPalette.primary + '00');
+  ctx.fillStyle = coreGlow;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 40, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  ctx.fillStyle = currentPalette.primary;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  for (const branch of tree.filter(b => b.depth === 0)) {
+    branch.growProgress = Math.min(1, branch.growProgress + branch.growSpeed);
+    drawBranch(cx, cy, branch, time);
+  }
+
+  for (const branch of tree.filter(b => b.depth > 0)) {
+    branch.growProgress = Math.min(1, branch.growProgress + branch.growSpeed);
+  }
+
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+</script>
+</body>
+</html>

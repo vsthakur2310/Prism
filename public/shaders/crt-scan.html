@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+  * { margin: 0; padding: 0; }
+  body { background: #050508; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<script>
+const PALETTE = {primary:'#7c3aed',secondary:'#06b6d4',tertiary:'#f0abfc',accent:'#84cc16',background:'#050508'};
+let targetPalette = {...PALETTE};
+let currentPalette = {...PALETTE};
+function lerpColor(a,b,t){const pa=parseInt,r=pa(a.slice(1,3),16),g=pa(a.slice(3,5),16),bl=pa(a.slice(5,7),16),r2=pa(b.slice(1,3),16),g2=pa(b.slice(3,5),16),b2=pa(b.slice(5,7),16);const rr=Math.round(r+(r2-r)*t),gg=Math.round(g+(g2-g)*t),bb=Math.round(bl+(b2-bl)*t);return '#'+[rr,gg,bb].map(x=>Math.max(0,Math.min(255,x)).toString(16).padStart(2,'0')).join('');}
+function applyPalette(c){targetPalette={primary:c[0],secondary:c[1],tertiary:c[2],accent:c[3],background:c[4]};}
+window.addEventListener('message',e=>{if(e.data&&e.data.type==='palette')applyPalette(e.data.colors);});
+function hexToVec3(hex){const r=parseInt(hex.slice(1,3),16)/255,g=parseInt(hex.slice(3,5),16)/255,b=parseInt(hex.slice(5,7),16)/255;return[r,g,b];}
+
+const canvas = document.getElementById('canvas');
+const gl = canvas.getContext('webgl2');
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+window.addEventListener('resize', resize);
+resize();
+
+const vsSource = `#version 300 es
+in vec2 aPos;
+out vec2 vUv;
+void main(){
+  vUv = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+const fsSource = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+uniform float uTime;
+uniform vec2 uRes;
+uniform vec3 uPrimary;
+uniform vec3 uSecondary;
+uniform vec3 uTertiary;
+uniform vec3 uAccent;
+uniform vec3 uBackground;
+
+vec2 barrelDistortion(vec2 uv, float amt) {
+  vec2 cc = uv - 0.5;
+  float dist = dot(cc, cc);
+  return uv + cc * dist * amt;
+}
+
+float scanline(float y, float time) {
+  return smoothstep(0.3, 0.7, sin(y * uRes.y * 3.14159 + time * 2.0) * 0.5 + 0.5);
+}
+
+float vignette(vec2 uv) {
+  vec2 d = uv - 0.5;
+  return 1.0 - dot(d, d) * 2.5;
+}
+
+vec3 phosphor(vec2 uv) {
+  float px = mod(uv.x * uRes.x, 3.0);
+  vec3 mask = vec3(
+    smoothstep(0.0, 1.0, 1.0 - abs(px - 0.5)),
+    smoothstep(0.0, 1.0, 1.0 - abs(px - 1.5)),
+    smoothstep(0.0, 1.0, 1.0 - abs(px - 2.5))
+  );
+  return mix(vec3(0.8), mask, 0.4);
+}
+
+vec3 animatedPattern(vec2 uv, float t) {
+  float a = sin(uv.x * 6.0 + t) * cos(uv.y * 4.0 - t * 0.7);
+  float b = sin(uv.y * 8.0 + t * 1.3) * cos(uv.x * 5.0 + t * 0.5);
+  float c = sin(length(uv - 0.5) * 12.0 - t * 2.0);
+
+  vec3 col = uPrimary * smoothstep(-0.2, 0.8, a);
+  col += uSecondary * smoothstep(-0.1, 0.7, b);
+  col += uTertiary * smoothstep(0.0, 0.6, c) * 0.5;
+  col += uAccent * smoothstep(0.3, 0.9, a * b) * 0.3;
+
+  return col;
+}
+
+void main() {
+  vec2 uv = barrelDistortion(vUv, 0.22);
+
+  if(uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+    fragColor = vec4(uBackground, 1.0);
+    return;
+  }
+
+  vec3 col = animatedPattern(uv, uTime);
+  vec3 phos = phosphor(uv);
+  col *= phos;
+
+  float sl = scanline(uv.y, uTime);
+  col *= mix(0.7, 1.0, sl);
+
+  float sl2 = smoothstep(0.4, 0.6, sin(uv.y * uRes.y * 0.5) * 0.5 + 0.5);
+  col *= mix(0.92, 1.0, sl2);
+
+  float glow = 0.06;
+  vec3 bloom = animatedPattern(uv + vec2(glow, 0.0), uTime)
+             + animatedPattern(uv - vec2(glow, 0.0), uTime)
+             + animatedPattern(uv + vec2(0.0, glow), uTime)
+             + animatedPattern(uv - vec2(0.0, glow), uTime);
+  col += bloom * 0.06;
+
+  col *= vignette(uv);
+
+  float flicker = 0.97 + 0.03 * sin(uTime * 8.0);
+  col *= flicker;
+
+  col = pow(col, vec3(0.85));
+
+  fragColor = vec4(col, 1.0);
+}`;
+
+function createShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error(gl.getShaderInfoLog(s));
+  }
+  return s;
+}
+
+const prog = gl.createProgram();
+gl.attachShader(prog, createShader(gl.VERTEX_SHADER, vsSource));
+gl.attachShader(prog, createShader(gl.FRAGMENT_SHADER, fsSource));
+gl.linkProgram(prog);
+gl.useProgram(prog);
+
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+const aPos = gl.getAttribLocation(prog, 'aPos');
+gl.enableVertexAttribArray(aPos);
+gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+const uTime = gl.getUniformLocation(prog, 'uTime');
+const uRes = gl.getUniformLocation(prog, 'uRes');
+const uPrimary = gl.getUniformLocation(prog, 'uPrimary');
+const uSecondary = gl.getUniformLocation(prog, 'uSecondary');
+const uTertiary = gl.getUniformLocation(prog, 'uTertiary');
+const uAccent = gl.getUniformLocation(prog, 'uAccent');
+const uBackground = gl.getUniformLocation(prog, 'uBackground');
+
+function render(t) {
+  Object.keys(currentPalette).forEach(k=>{currentPalette[k]=lerpColor(currentPalette[k],targetPalette[k],0.03);});
+
+  const s = t * 0.001;
+  gl.uniform1f(uTime, s);
+  gl.uniform2f(uRes, canvas.width, canvas.height);
+
+  const p = hexToVec3(currentPalette.primary);
+  const sc = hexToVec3(currentPalette.secondary);
+  const te = hexToVec3(currentPalette.tertiary);
+  const ac = hexToVec3(currentPalette.accent);
+  const bg = hexToVec3(currentPalette.background);
+  gl.uniform3f(uPrimary, p[0], p[1], p[2]);
+  gl.uniform3f(uSecondary, sc[0], sc[1], sc[2]);
+  gl.uniform3f(uTertiary, te[0], te[1], te[2]);
+  gl.uniform3f(uAccent, ac[0], ac[1], ac[2]);
+  gl.uniform3f(uBackground, bg[0], bg[1], bg[2]);
+
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+</script>
+</body>
+</html>

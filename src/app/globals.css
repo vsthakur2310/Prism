@@ -1,26 +1,180 @@
 @import "tailwindcss";
 
+@theme {
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+  --font-body: "Inter", system-ui, sans-serif;
+}
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Linear/Attio-style neutral dark palette — no blue/purple tinting */
+  --prism-bg: #111113;
+  --prism-surface: #191a1e;
+  --prism-surface-raised: #222326;
+  --prism-border: rgba(255, 255, 255, 0.06);
+  --prism-accent-1: #7c3aed;
+  --prism-accent-2: #06b6d4;
+  --prism-accent-3: #f0abfc;
+  --prism-accent-4: #84cc16;
+  --prism-accent-5: #fb923c;
+  --prism-text: #ededef;
+  --prism-text-muted: #7d7d85;
+
+  --shader-primary: #7c3aed;
+  --shader-secondary: #06b6d4;
+  --shader-tertiary: #f0abfc;
+  --shader-accent: #84cc16;
+  --shader-background: #111113;
+
+  --shadow-border: 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-border-hover: 0 0 0 1px rgba(255, 255, 255, 0.1);
+  --shadow-card:
+    0 0 0 1px rgba(255, 255, 255, 0.05),
+    0 2px 8px -2px rgba(0, 0, 0, 0.5);
+  --shadow-card-hover:
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 8px 24px -4px rgba(0, 0, 0, 0.6);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+* {
+  box-sizing: border-box;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  color-scheme: dark;
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--prism-bg);
+  color: var(--prism-text);
+  font-family: var(--font-body);
+  text-rendering: optimizeLegibility;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+::selection {
+  background: rgba(124, 58, 237, 0.3);
+  color: #fff;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* Glass — neutral tinted, not blue */
+.glass {
+  background: rgba(25, 26, 30, 0.7);
+  backdrop-filter: blur(12px) saturate(1.1);
+  -webkit-backdrop-filter: blur(12px) saturate(1.1);
+  box-shadow: var(--shadow-border);
+}
+
+.glass-strong {
+  background: rgba(25, 26, 30, 0.9);
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  box-shadow: var(--shadow-border);
+}
+
+.neon-glow {
+  box-shadow:
+    0 0 0 1px rgba(124, 58, 237, 0.15),
+    0 0 12px rgba(124, 58, 237, 0.08);
+}
+
+.text-gradient-spectrum {
+  background: linear-gradient(
+    135deg,
+    var(--prism-accent-1) 0%,
+    var(--prism-accent-2) 25%,
+    var(--prism-accent-3) 50%,
+    var(--prism-accent-4) 75%,
+    var(--prism-accent-5) 100%
+  );
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+@keyframes fadeSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0px);
+  }
+}
+
+.tabular-nums, [class*="font-mono"] {
+  font-variant-numeric: tabular-nums;
+}
+
+button, a, [role="button"] {
+  transition-property: color, background-color, border-color, opacity, box-shadow, transform, scale;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+}
+
+button:active:not(:disabled), [role="button"]:active {
+  scale: 0.97;
+}
+
+.hit-area-expand {
+  position: relative;
+}
+.hit-area-expand::before {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--prism-accent-1);
+  outline-offset: 2px;
+  border-radius: 4px;
 }

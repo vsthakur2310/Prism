@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+  * { margin: 0; padding: 0; }
+  body { background: #050508; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<script>
+const PALETTE = {primary:'#7c3aed',secondary:'#06b6d4',tertiary:'#f0abfc',accent:'#84cc16',background:'#050508'};
+let targetPalette = {...PALETTE};
+let currentPalette = {...PALETTE};
+function lerpColor(a,b,t){const pa=parseInt,r=pa(a.slice(1,3),16),g=pa(a.slice(3,5),16),bl=pa(a.slice(5,7),16),r2=pa(b.slice(1,3),16),g2=pa(b.slice(3,5),16),b2=pa(b.slice(5,7),16);const rr=Math.round(r+(r2-r)*t),gg=Math.round(g+(g2-g)*t),bb=Math.round(bl+(b2-bl)*t);return '#'+[rr,gg,bb].map(x=>Math.max(0,Math.min(255,x)).toString(16).padStart(2,'0')).join('');}
+function applyPalette(c){targetPalette={primary:c[0],secondary:c[1],tertiary:c[2],accent:c[3],background:c[4]};}
+window.addEventListener('message',e=>{if(e.data&&e.data.type==='palette')applyPalette(e.data.colors);});
+function hexToVec3(hex){const r=parseInt(hex.slice(1,3),16)/255,g=parseInt(hex.slice(3,5),16)/255,b=parseInt(hex.slice(5,7),16)/255;return[r,g,b];}
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+let mouse = { x: 0.5, y: 0.5 };
+canvas.addEventListener('mousemove', e => {
+  mouse.x = e.clientX / canvas.width;
+  mouse.y = e.clientY / canvas.height;
+});
+
+const letters = 'PRISM'.split('');
+const springs = letters.map((ch, i) => ({
+  char: ch,
+  x: 0, y: 0, z: 0,
+  vx: 0, vy: 0, vz: 0,
+  targetX: (i - 2) * 1.4,
+  targetY: 0,
+  targetZ: 0,
+  rotX: 0, rotY: 0, rotZ: 0,
+  vRotX: 0, vRotY: 0, vRotZ: 0,
+  phase: i * 0.7
+}));
+
+springs.forEach(s => {
+  s.x = s.targetX;
+  s.y = s.targetY + (Math.random() - 0.5) * 2;
+  s.z = s.targetZ;
+});
+
+function project(x, y, z, w, h) {
+  const fov = 4.0;
+  const d = fov / (fov + z);
+  return {
+    sx: w * 0.5 + x * d * h * 0.2,
+    sy: h * 0.5 + y * d * h * 0.2,
+    scale: d
+  };
+}
+
+let time = 0;
+
+function render() {
+  Object.keys(currentPalette).forEach(k=>{currentPalette[k]=lerpColor(currentPalette[k],targetPalette[k],0.03);});
+  time += 0.016;
+
+  const W = canvas.width;
+  const H = canvas.height;
+
+  ctx.fillStyle = currentPalette.background;
+  ctx.fillRect(0, 0, W, H);
+
+  const mouseForceX = (mouse.x - 0.5) * 3.0;
+  const mouseForceY = (mouse.y - 0.5) * 3.0;
+
+  const stiffness = 0.04;
+  const damping = 0.92;
+  const rotStiffness = 0.03;
+  const rotDamping = 0.9;
+
+  springs.forEach((s, i) => {
+    const wobble = Math.sin(time * 1.5 + s.phase) * 0.3;
+    const breathe = Math.sin(time * 0.8 + s.phase * 0.5) * 0.15;
+
+    const tx = s.targetX + mouseForceX * 0.2 * (1.0 + Math.sin(s.phase + time));
+    const ty = s.targetY + wobble + mouseForceY * 0.15;
+    const tz = s.targetZ + breathe + Math.sin(time * 0.6 + s.phase) * 0.5;
+
+    s.vx += (tx - s.x) * stiffness;
+    s.vy += (ty - s.y) * stiffness;
+    s.vz += (tz - s.z) * stiffness;
+    s.vx *= damping;
+    s.vy *= damping;
+    s.vz *= damping;
+    s.x += s.vx;
+    s.y += s.vy;
+    s.z += s.vz;
+
+    const tRotX = Math.sin(time * 0.7 + s.phase) * 0.3 + mouseForceY * 0.2;
+    const tRotY = Math.sin(time * 0.5 + s.phase * 1.3) * 0.4 + mouseForceX * 0.3;
+    const tRotZ = Math.sin(time * 0.9 + s.phase * 0.7) * 0.15;
+
+    s.vRotX += (tRotX - s.rotX) * rotStiffness;
+    s.vRotY += (tRotY - s.rotY) * rotStiffness;
+    s.vRotZ += (tRotZ - s.rotZ) * rotStiffness;
+    s.vRotX *= rotDamping;
+    s.vRotY *= rotDamping;
+    s.vRotZ *= rotDamping;
+    s.rotX += s.vRotX;
+    s.rotY += s.vRotY;
+    s.rotZ += s.vRotZ;
+  });
+
+  const sorted = [...springs].sort((a, b) => b.z - a.z);
+  const colors = [currentPalette.primary, currentPalette.secondary, currentPalette.tertiary, currentPalette.accent, currentPalette.primary];
+
+  sorted.forEach((s) => {
+    const idx = springs.indexOf(s);
+    const p = project(s.x, s.y, s.z, W, H);
+    const fontSize = Math.max(40, 160 * p.scale);
+
+    ctx.save();
+    ctx.translate(p.sx, p.sy);
+    ctx.rotate(s.rotZ);
+    ctx.scale(Math.cos(s.rotY), Math.cos(s.rotX));
+
+    // Glow layers
+    const baseColor = colors[idx % colors.length];
+    ctx.font = `bold ${fontSize}px "Helvetica Neue", Arial, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    // Outer glow
+    ctx.shadowColor = baseColor;
+    ctx.shadowBlur = 40 * p.scale;
+    ctx.fillStyle = baseColor;
+    ctx.globalAlpha = 0.3;
+    ctx.fillText(s.char, 0, 0);
+
+    // Mid glow
+    ctx.shadowBlur = 20 * p.scale;
+    ctx.globalAlpha = 0.5;
+    ctx.fillText(s.char, 0, 0);
+
+    // Main letter
+    ctx.shadowBlur = 8 * p.scale;
+    ctx.globalAlpha = Math.min(1.0, 0.6 + p.scale * 0.5);
+    ctx.fillStyle = baseColor;
+    ctx.fillText(s.char, 0, 0);
+
+    // Bright core
+    ctx.shadowBlur = 0;
+    ctx.globalAlpha = 0.7 * p.scale;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(s.char, 0, 0);
+
+    ctx.restore();
+    ctx.globalAlpha = 1.0;
+  });
+
+  // Connecting lines between letters
+  ctx.globalAlpha = 0.15;
+  ctx.strokeStyle = currentPalette.tertiary;
+  ctx.lineWidth = 1;
+  for (let i = 0; i < springs.length - 1; i++) {
+    const a = project(springs[i].x, springs[i].y, springs[i].z, W, H);
+    const b = project(springs[i + 1].x, springs[i + 1].y, springs[i + 1].z, W, H);
+    ctx.beginPath();
+    ctx.moveTo(a.sx, a.sy);
+    ctx.lineTo(b.sx, b.sy);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1.0;
+
+  // Particle trails
+  for (let i = 0; i < 30; i++) {
+    const t2 = time * 0.5 + i * 0.4;
+    const li = Math.floor(i % 5);
+    const s = springs[li];
+    const ox = Math.sin(t2 * 1.3 + i) * 0.5;
+    const oy = Math.cos(t2 * 0.9 + i * 0.7) * 0.4;
+    const oz = Math.sin(t2 * 0.7 + i * 1.1) * 0.3;
+    const pp = project(s.x + ox, s.y + oy, s.z + oz, W, H);
+    const alpha = 0.3 * pp.scale * (0.5 + 0.5 * Math.sin(t2 * 3.0));
+    ctx.fillStyle = colors[li];
+    ctx.globalAlpha = Math.max(0, alpha);
+    ctx.beginPath();
+    ctx.arc(pp.sx, pp.sy, 2 * pp.scale, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1.0;
+
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+</script>
+</body>
+</html>

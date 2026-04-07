@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+  * { margin: 0; padding: 0; }
+  body { background: #050508; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<script>
+const PALETTE = {primary:'#7c3aed',secondary:'#06b6d4',tertiary:'#f0abfc',accent:'#84cc16',background:'#050508'};
+let targetPalette = {...PALETTE};
+let currentPalette = {...PALETTE};
+function lerpColor(a,b,t){const pa=parseInt,r=pa(a.slice(1,3),16),g=pa(a.slice(3,5),16),bl=pa(a.slice(5,7),16),r2=pa(b.slice(1,3),16),g2=pa(b.slice(3,5),16),b2=pa(b.slice(5,7),16);const rr=Math.round(r+(r2-r)*t),gg=Math.round(g+(g2-g)*t),bb=Math.round(bl+(b2-bl)*t);return '#'+[rr,gg,bb].map(x=>Math.max(0,Math.min(255,x)).toString(16).padStart(2,'0')).join('');}
+function applyPalette(c){targetPalette={primary:c[0],secondary:c[1],tertiary:c[2],accent:c[3],background:c[4]};}
+window.addEventListener('message',e=>{if(e.data&&e.data.type==='palette')applyPalette(e.data.colors);});
+function hexToVec3(hex){const r=parseInt(hex.slice(1,3),16)/255,g=parseInt(hex.slice(3,5),16)/255,b=parseInt(hex.slice(5,7),16)/255;return[r,g,b];}
+
+const canvas = document.getElementById('canvas');
+const gl = canvas.getContext('webgl2');
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+window.addEventListener('resize', resize);
+resize();
+
+let mouse = [0.5, 0.5];
+canvas.addEventListener('mousemove', e => {
+  mouse[0] = e.clientX / canvas.width;
+  mouse[1] = 1.0 - e.clientY / canvas.height;
+});
+
+const vsSource = `#version 300 es
+in vec2 a_pos;
+out vec2 v_uv;
+void main(){
+  v_uv = a_pos * 0.5 + 0.5;
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}`;
+
+const fsSource = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 fragColor;
+uniform float u_time;
+uniform vec2 u_resolution;
+uniform vec2 u_mouse;
+uniform vec3 u_primary;
+uniform vec3 u_secondary;
+uniform vec3 u_tertiary;
+uniform vec3 u_accent;
+uniform vec3 u_bg;
+
+float hash(float n) { return fract(sin(n) * 43758.5453); }
+
+float sdTorus(vec3 p, vec2 t) {
+  vec2 q = vec2(length(p.xz) - t.x, p.y);
+  return length(q) - t.y;
+}
+
+vec3 torusNormal(vec3 p, vec2 t) {
+  float e = 0.001;
+  float d = sdTorus(p, t);
+  return normalize(vec3(
+    sdTorus(p + vec3(e,0,0), t) - d,
+    sdTorus(p + vec3(0,e,0), t) - d,
+    sdTorus(p + vec3(0,0,e), t) - d
+  ));
+}
+
+mat2 rot2(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy - u_resolution * 0.5) / u_resolution.y;
+  float t = u_time;
+
+  float rotAngle = t * 0.4 + (u_mouse.x - 0.5) * 2.0;
+  float pitchAngle = (u_mouse.y - 0.5) * 1.0;
+
+  vec3 ro = vec3(0.0, 0.0, 3.5);
+  vec3 rd = normalize(vec3(uv, -1.5));
+
+  rd.xz *= rot2(rotAngle);
+  ro.xz *= rot2(rotAngle);
+  rd.yz *= rot2(pitchAngle);
+  ro.yz *= rot2(pitchAngle);
+
+  vec2 torusSize = vec2(1.0, 0.35);
+  vec3 col = u_bg * 0.3;
+
+  // Raymarch torus
+  float totalDist = 0.0;
+  bool hit = false;
+  vec3 p;
+  for (int i = 0; i < 80; i++) {
+    p = ro + rd * totalDist;
+    float d = sdTorus(p, torusSize);
+    if (d < 0.001) { hit = true; break; }
+    if (totalDist > 10.0) break;
+    totalDist += d;
+  }
+
+  if (hit) {
+    vec3 n = torusNormal(p, torusSize);
+    vec3 lightDir = normalize(vec3(0.5, 1.0, 0.8));
+    float diff = max(dot(n, lightDir), 0.0);
+    float rim = pow(1.0 - abs(dot(rd, n)), 3.0);
+
+    // Base hologram color
+    vec3 holoCol = mix(u_primary, u_secondary, rim);
+
+    // Scanline effect
+    float scanSpeed = t * 3.0;
+    float scanY = p.y;
+    float scanLine = smoothstep(0.0, 0.02, abs(fract(scanY * 8.0 - scanSpeed) - 0.5));
+    float scanBand = smoothstep(0.45, 0.5, fract(scanY * 2.0 - scanSpeed * 0.3));
+
+    // Glitch artifacts
+    float glitchTime = floor(t * 12.0);
+    float glitch = step(0.92, hash(glitchTime + floor(p.y * 10.0)));
+    float glitchOffset = (hash(glitchTime * 7.0 + floor(p.y * 5.0)) - 0.5) * glitch * 0.3;
+
+    // Wireframe overlay
+    float wireX = abs(fract(atan(p.z, p.x) * 3.0 / 3.14159) - 0.5);
+    float wireY = abs(fract(p.y * 5.0) - 0.5);
+    float wire = smoothstep(0.02, 0.0, min(wireX, wireY));
+
+    // Combine
+    vec3 surfCol = holoCol * (0.2 + diff * 0.5);
+    surfCol += u_tertiary * rim * 0.6;
+    surfCol *= scanLine * 0.7 + 0.3;
+    surfCol += u_secondary * scanBand * 0.3;
+    surfCol += u_accent * wire * 0.4;
+
+    // Glitch color shift
+    surfCol.r += glitchOffset;
+    surfCol.b -= glitchOffset * 0.5;
+
+    // Transparency
+    float alpha = 0.5 + rim * 0.3 + wire * 0.2;
+    col = mix(col, surfCol, alpha);
+
+    // Scan sweep line
+    float sweepPos = fract(t * 0.4);
+    float sweep = smoothstep(0.02, 0.0, abs(p.y - (sweepPos * 3.0 - 1.5)));
+    col += u_accent * sweep * 2.0;
+  }
+
+  // Holographic particles
+  for (float i = 0.0; i < 20.0; i++) {
+    float ph = hash(i * 73.0);
+    float angle = t * 0.5 + i * 0.314;
+    float radius = 1.2 + ph * 0.3;
+    vec3 pp = vec3(cos(angle) * radius, sin(t * 0.7 + ph * 6.28) * 0.8, sin(angle) * radius);
+    pp.xz *= rot2(rotAngle);
+    pp.yz *= rot2(pitchAngle);
+    float d = pp.z + 3.5;
+    if (d > 0.5) {
+      vec2 sp = pp.xy / d;
+      float pd = length(uv - sp);
+      col += u_secondary * smoothstep(0.008, 0.0, pd) * 0.5;
+    }
+  }
+
+  // Vignette
+  float vig = 1.0 - length(uv) * 0.5;
+  col *= vig;
+
+  // CRT-like horizontal lines
+  col *= 0.95 + 0.05 * sin(gl_FragCoord.y * 2.0);
+
+  fragColor = vec4(col, 1.0);
+}`;
+
+function createShader(type, source) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, source);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s));
+  return s;
+}
+
+const vs = createShader(gl.VERTEX_SHADER, vsSource);
+const fs = createShader(gl.FRAGMENT_SHADER, fsSource);
+const prog = gl.createProgram();
+gl.attachShader(prog, vs);
+gl.attachShader(prog, fs);
+gl.linkProgram(prog);
+gl.useProgram(prog);
+
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+const aPos = gl.getAttribLocation(prog, 'a_pos');
+gl.enableVertexAttribArray(aPos);
+gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+const uTime = gl.getUniformLocation(prog, 'u_time');
+const uRes = gl.getUniformLocation(prog, 'u_resolution');
+const uMouse = gl.getUniformLocation(prog, 'u_mouse');
+const uPrimary = gl.getUniformLocation(prog, 'u_primary');
+const uSecondary = gl.getUniformLocation(prog, 'u_secondary');
+const uTertiary = gl.getUniformLocation(prog, 'u_tertiary');
+const uAccent = gl.getUniformLocation(prog, 'u_accent');
+const uBg = gl.getUniformLocation(prog, 'u_bg');
+
+function render(t) {
+  Object.keys(currentPalette).forEach(k=>{currentPalette[k]=lerpColor(currentPalette[k],targetPalette[k],0.03);});
+  const time = t * 0.001;
+  gl.uniform1f(uTime, time);
+  gl.uniform2f(uRes, canvas.width, canvas.height);
+  gl.uniform2f(uMouse, mouse[0], mouse[1]);
+  const p = hexToVec3(currentPalette.primary);
+  const s = hexToVec3(currentPalette.secondary);
+  const tr = hexToVec3(currentPalette.tertiary);
+  const a = hexToVec3(currentPalette.accent);
+  const bg = hexToVec3(currentPalette.background);
+  gl.uniform3f(uPrimary, p[0], p[1], p[2]);
+  gl.uniform3f(uSecondary, s[0], s[1], s[2]);
+  gl.uniform3f(uTertiary, tr[0], tr[1], tr[2]);
+  gl.uniform3f(uAccent, a[0], a[1], a[2]);
+  gl.uniform3f(uBg, bg[0], bg[1], bg[2]);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+</script>
+</body>
+</html>

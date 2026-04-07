@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+  * { margin: 0; padding: 0; }
+  body { background: #050508; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<script>
+const PALETTE = {primary:'#7c3aed',secondary:'#06b6d4',tertiary:'#f0abfc',accent:'#84cc16',background:'#050508'};
+let targetPalette = {...PALETTE};
+let currentPalette = {...PALETTE};
+function lerpColor(a,b,t){const pa=parseInt,r=pa(a.slice(1,3),16),g=pa(a.slice(3,5),16),bl=pa(a.slice(5,7),16),r2=pa(b.slice(1,3),16),g2=pa(b.slice(3,5),16),b2=pa(b.slice(5,7),16);const rr=Math.round(r+(r2-r)*t),gg=Math.round(g+(g2-g)*t),bb=Math.round(bl+(b2-bl)*t);return '#'+[rr,gg,bb].map(x=>Math.max(0,Math.min(255,x)).toString(16).padStart(2,'0')).join('');}
+function applyPalette(c){targetPalette={primary:c[0],secondary:c[1],tertiary:c[2],accent:c[3],background:c[4]};}
+window.addEventListener('message',e=>{if(e.data&&e.data.type==='palette')applyPalette(e.data.colors);});
+function hexToVec3(hex){const r=parseInt(hex.slice(1,3),16)/255,g=parseInt(hex.slice(3,5),16)/255,b=parseInt(hex.slice(5,7),16)/255;return[r,g,b];}
+
+const canvas = document.getElementById('canvas');
+const gl = canvas.getContext('webgl2');
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+window.addEventListener('resize', resize);
+resize();
+
+let mouse = [0.5, 0.5];
+canvas.addEventListener('mousemove', e => {
+  mouse[0] = e.clientX / canvas.width;
+  mouse[1] = 1.0 - e.clientY / canvas.height;
+});
+
+const vsSource = `#version 300 es
+in vec2 a_pos;
+out vec2 v_uv;
+void main(){
+  v_uv = a_pos * 0.5 + 0.5;
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}`;
+
+const fsSource = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 fragColor;
+uniform float u_time;
+uniform vec2 u_resolution;
+uniform vec2 u_mouse;
+uniform vec3 u_primary;
+uniform vec3 u_secondary;
+uniform vec3 u_tertiary;
+uniform vec3 u_accent;
+uniform vec3 u_bg;
+
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+             mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+float fbm(vec2 p) {
+  float v = 0.0, a = 0.5;
+  mat2 rot = mat2(cos(0.5), sin(0.5), -sin(0.5), cos(0.5));
+  for (int i = 0; i < 5; i++) {
+    v += a * noise(p);
+    p = rot * p * 2.0;
+    a *= 0.5;
+  }
+  return v;
+}
+
+vec3 starfield(vec2 uv, float t) {
+  vec3 col = vec3(0.0);
+  for (float i = 0.0; i < 4.0; i++) {
+    vec2 p = uv * (2.0 + i * 1.5);
+    p += vec2(t * 0.1 * (i + 1.0), t * 0.05);
+    vec2 id = floor(p);
+    vec2 f = fract(p) - 0.5;
+    float h = hash(id + i * 100.0);
+    vec2 off = vec2(h, hash(id + 50.0 + i * 100.0)) - 0.5;
+    float d = length(f - off * 0.6);
+    float brightness = smoothstep(0.05, 0.0, d) * (0.5 + 0.5 * sin(t * 2.0 + h * 6.28));
+    vec3 starCol = mix(u_primary, u_secondary, h);
+    col += starCol * brightness * (1.0 + i * 0.3);
+  }
+  return col;
+}
+
+vec3 landscape(vec2 uv, float t) {
+  vec2 p = uv;
+  p.y += 0.3;
+  float terrain = fbm(vec2(p.x * 3.0 + t * 0.3, p.x * 2.0)) * 0.5;
+  float ground = step(p.y, terrain - 0.2);
+  vec3 skyCol = mix(u_bg, u_primary * 0.3, uv.y + 0.5);
+  vec3 groundCol = mix(u_accent * 0.5, u_tertiary * 0.3, fbm(p * 5.0 + t * 0.1));
+
+  float fogLine = smoothstep(terrain - 0.25, terrain - 0.15, p.y);
+  vec3 col = mix(groundCol, skyCol, fogLine);
+
+  float sunAngle = t * 0.2;
+  vec2 sunPos = vec2(0.3 * sin(sunAngle), 0.35 + 0.1 * cos(sunAngle));
+  float sun = smoothstep(0.12, 0.08, length(uv - sunPos));
+  col += u_secondary * sun * 2.0;
+
+  return col;
+}
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy - u_resolution * 0.5) / u_resolution.y;
+  float t = u_time;
+
+  vec3 col = u_bg;
+
+  float portalSway = sin(t * 0.5) * 0.1;
+  vec2 portal1Center = vec2(-0.35 + portalSway, 0.0);
+  vec2 portal2Center = vec2(0.35 - portalSway, 0.0);
+  float portalRadius = 0.28 + 0.02 * sin(t * 1.5);
+
+  float d1 = length(uv - portal1Center);
+  float d2 = length(uv - portal2Center);
+
+  // Swirl distortion
+  float angle1 = atan(uv.y - portal1Center.y, uv.x - portal1Center.x);
+  float angle2 = atan(uv.y - portal2Center.y, uv.x - portal2Center.x);
+
+  float swirl1 = sin(angle1 * 5.0 + t * 3.0 + d1 * 20.0) * 0.02;
+  float swirl2 = sin(angle2 * 5.0 - t * 3.0 + d2 * 20.0) * 0.02;
+
+  float mask1 = smoothstep(portalRadius, portalRadius - 0.03, d1 + swirl1);
+  float mask2 = smoothstep(portalRadius, portalRadius - 0.03, d2 + swirl2);
+
+  // Portal edge glow
+  float edge1 = smoothstep(portalRadius + 0.06, portalRadius - 0.02, d1) -
+                 smoothstep(portalRadius - 0.02, portalRadius - 0.08, d1);
+  float edge2 = smoothstep(portalRadius + 0.06, portalRadius - 0.02, d2) -
+                 smoothstep(portalRadius - 0.02, portalRadius - 0.08, d2);
+
+  // Portal 1: starfield
+  vec2 portalUV1 = (uv - portal1Center) / portalRadius;
+  float swirlAmount1 = (1.0 - d1 / portalRadius) * 2.0;
+  float a1 = atan(portalUV1.y, portalUV1.x) + t * 0.5 + swirlAmount1;
+  float r1 = length(portalUV1);
+  portalUV1 = vec2(cos(a1), sin(a1)) * r1;
+  vec3 scene1 = starfield(portalUV1, t);
+
+  // Portal 2: noise landscape
+  vec2 portalUV2 = (uv - portal2Center) / portalRadius;
+  float swirlAmount2 = (1.0 - d2 / portalRadius) * 2.0;
+  float a2 = atan(portalUV2.y, portalUV2.x) - t * 0.5 + swirlAmount2;
+  float r2 = length(portalUV2);
+  portalUV2 = vec2(cos(a2), sin(a2)) * r2;
+  vec3 scene2 = landscape(portalUV2, t);
+
+  col = mix(col, scene1, mask1);
+  col = mix(col, scene2, mask2);
+
+  // Edge glow colors
+  vec3 edgeCol1 = u_primary + u_tertiary * sin(angle1 * 3.0 + t * 4.0) * 0.5;
+  vec3 edgeCol2 = u_secondary + u_accent * sin(angle2 * 3.0 - t * 4.0) * 0.5;
+  col += edge1 * edgeCol1 * 1.5;
+  col += edge2 * edgeCol2 * 1.5;
+
+  // Outer glow
+  col += u_primary * 0.3 * exp(-d1 * 4.0);
+  col += u_secondary * 0.3 * exp(-d2 * 4.0);
+
+  // Floating particles between portals
+  for (float i = 0.0; i < 15.0; i++) {
+    float ph = hash(vec2(i, i * 2.3));
+    float px = mix(portal1Center.x, portal2Center.x, fract(ph + t * 0.1 * (0.5 + ph)));
+    float py = sin(t * (0.5 + ph) + ph * 6.28) * 0.2;
+    float pd = length(uv - vec2(px, py));
+    vec3 pcol = mix(u_primary, u_secondary, ph);
+    col += pcol * smoothstep(0.015, 0.0, pd) * 0.8;
+  }
+
+  col = pow(col, vec3(0.9));
+  fragColor = vec4(col, 1.0);
+}`;
+
+function createShader(type, source) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, source);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s));
+  return s;
+}
+
+const vs = createShader(gl.VERTEX_SHADER, vsSource);
+const fs = createShader(gl.FRAGMENT_SHADER, fsSource);
+const prog = gl.createProgram();
+gl.attachShader(prog, vs);
+gl.attachShader(prog, fs);
+gl.linkProgram(prog);
+gl.useProgram(prog);
+
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+const aPos = gl.getAttribLocation(prog, 'a_pos');
+gl.enableVertexAttribArray(aPos);
+gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+const uTime = gl.getUniformLocation(prog, 'u_time');
+const uRes = gl.getUniformLocation(prog, 'u_resolution');
+const uMouse = gl.getUniformLocation(prog, 'u_mouse');
+const uPrimary = gl.getUniformLocation(prog, 'u_primary');
+const uSecondary = gl.getUniformLocation(prog, 'u_secondary');
+const uTertiary = gl.getUniformLocation(prog, 'u_tertiary');
+const uAccent = gl.getUniformLocation(prog, 'u_accent');
+const uBg = gl.getUniformLocation(prog, 'u_bg');
+
+function render(t) {
+  Object.keys(currentPalette).forEach(k=>{currentPalette[k]=lerpColor(currentPalette[k],targetPalette[k],0.03);});
+  const time = t * 0.001;
+  gl.uniform1f(uTime, time);
+  gl.uniform2f(uRes, canvas.width, canvas.height);
+  gl.uniform2f(uMouse, mouse[0], mouse[1]);
+  const p = hexToVec3(currentPalette.primary);
+  const s = hexToVec3(currentPalette.secondary);
+  const tr = hexToVec3(currentPalette.tertiary);
+  const a = hexToVec3(currentPalette.accent);
+  const bg = hexToVec3(currentPalette.background);
+  gl.uniform3f(uPrimary, p[0], p[1], p[2]);
+  gl.uniform3f(uSecondary, s[0], s[1], s[2]);
+  gl.uniform3f(uTertiary, tr[0], tr[1], tr[2]);
+  gl.uniform3f(uAccent, a[0], a[1], a[2]);
+  gl.uniform3f(uBg, bg[0], bg[1], bg[2]);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+</script>
+</body>
+</html>

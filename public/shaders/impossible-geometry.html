@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+  * { margin: 0; padding: 0; }
+  body { background: #050508; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<script>
+const PALETTE = {primary:'#7c3aed',secondary:'#06b6d4',tertiary:'#f0abfc',accent:'#84cc16',background:'#050508'};
+let targetPalette = {...PALETTE};
+let currentPalette = {...PALETTE};
+function lerpColor(a,b,t){const pa=parseInt,r=pa(a.slice(1,3),16),g=pa(a.slice(3,5),16),bl=pa(a.slice(5,7),16),r2=pa(b.slice(1,3),16),g2=pa(b.slice(3,5),16),b2=pa(b.slice(5,7),16);const rr=Math.round(r+(r2-r)*t),gg=Math.round(g+(g2-g)*t),bb=Math.round(bl+(b2-bl)*t);return '#'+[rr,gg,bb].map(x=>Math.max(0,Math.min(255,x)).toString(16).padStart(2,'0')).join('');}
+function applyPalette(c){targetPalette={primary:c[0],secondary:c[1],tertiary:c[2],accent:c[3],background:c[4]};}
+window.addEventListener('message',e=>{if(e.data&&e.data.type==='palette')applyPalette(e.data.colors);});
+function hexToVec3(hex){const r=parseInt(hex.slice(1,3),16)/255,g=parseInt(hex.slice(3,5),16)/255,b=parseInt(hex.slice(5,7),16)/255;return[r,g,b];}
+
+const canvas = document.getElementById('canvas');
+const gl = canvas.getContext('webgl2');
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+window.addEventListener('resize', resize);
+resize();
+
+const vsSource = `#version 300 es
+in vec2 a_position;
+void main(){gl_Position=vec4(a_position,0,1);}`;
+
+const fsSource = `#version 300 es
+precision highp float;
+out vec4 fragColor;
+uniform vec2 u_resolution;
+uniform float u_time;
+uniform vec3 u_primary;
+uniform vec3 u_secondary;
+uniform vec3 u_tertiary;
+uniform vec3 u_accent;
+uniform vec3 u_bg;
+
+mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
+
+float sdBox(vec3 p, vec3 b){
+  vec3 q = abs(p) - b;
+  return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
+}
+
+float sdFrame(vec3 p, vec3 b, float e){
+  p = abs(p) - b;
+  vec3 q = abs(p + e) - e;
+  return min(min(
+    length(max(vec3(p.x,q.y,q.z),0.0))+min(max(p.x,max(q.y,q.z)),0.0),
+    length(max(vec3(q.x,p.y,q.z),0.0))+min(max(q.x,max(p.y,q.z)),0.0)),
+    length(max(vec3(q.x,q.y,p.z),0.0))+min(max(q.x,max(q.y,p.z)),0.0));
+}
+
+float map(vec3 p){
+  float t = u_time * 0.3;
+  p.xz *= rot(t);
+  p.yz *= rot(t * 0.7);
+
+  float frame1 = sdFrame(p, vec3(1.0), 0.08);
+  vec3 p2 = p;
+  p2.xy *= rot(3.14159/4.0);
+  p2.yz *= rot(3.14159/4.0);
+  float frame2 = sdFrame(p2, vec3(0.7), 0.06);
+
+  vec3 p3 = p;
+  p3.xz *= rot(3.14159/4.0);
+  float frame3 = sdFrame(p3, vec3(0.5), 0.05);
+
+  float d = min(frame1, min(frame2, frame3));
+
+  float twist = sin(p.y * 2.0 + t) * 0.1;
+  p.xz *= rot(twist);
+  float bar = sdBox(p - vec3(0, 0, 1.2), vec3(0.04, 1.0, 0.04));
+  d = min(d, bar);
+
+  return d;
+}
+
+vec3 getNormal(vec3 p){
+  vec2 e = vec2(0.001, 0);
+  return normalize(vec3(
+    map(p+e.xyy)-map(p-e.xyy),
+    map(p+e.yxy)-map(p-e.yxy),
+    map(p+e.yyx)-map(p-e.yyx)
+  ));
+}
+
+float getAO(vec3 p, vec3 n){
+  float ao = 0.0;
+  float s = 1.0;
+  for(int i = 0; i < 5; i++){
+    float d = 0.02 + 0.12 * float(i);
+    ao += s * (d - map(p + n * d));
+    s *= 0.5;
+  }
+  return clamp(1.0 - ao * 2.0, 0.0, 1.0);
+}
+
+void main(){
+  vec2 uv = (gl_FragCoord.xy - 0.5*u_resolution) / min(u_resolution.x, u_resolution.y);
+  vec3 ro = vec3(0, 0, 3.5);
+  vec3 rd = normalize(vec3(uv, -1.5));
+
+  float t = 0.0;
+  float hit = -1.0;
+  for(int i = 0; i < 128; i++){
+    vec3 p = ro + rd * t;
+    float d = map(p);
+    if(d < 0.001){hit = t; break;}
+    if(t > 20.0) break;
+    t += d;
+  }
+
+  vec3 col = u_bg;
+  if(hit > 0.0){
+    vec3 p = ro + rd * hit;
+    vec3 n = getNormal(p);
+    float ao = getAO(p, n);
+
+    vec3 lightDir = normalize(vec3(1, 2, 3));
+    float diff = max(dot(n, lightDir), 0.0);
+    float spec = pow(max(dot(reflect(-lightDir, n), -rd), 0.0), 32.0);
+
+    float t2 = u_time * 0.3;
+    vec3 rp = p;
+    rp.xz *= rot(t2);
+    rp.yz *= rot(t2 * 0.7);
+
+    float band = sin(rp.x * 5.0 + rp.y * 3.0 + rp.z * 4.0 + u_time);
+    vec3 matCol;
+    if(band > 0.3) matCol = u_primary;
+    else if(band > -0.3) matCol = u_secondary;
+    else matCol = u_tertiary;
+
+    col = matCol * (0.15 + diff * 0.7) * ao;
+    col += u_accent * spec * 0.5;
+
+    float fresnel = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);
+    col += u_secondary * fresnel * 0.3;
+
+    float fog = exp(-hit * 0.15);
+    col = mix(u_bg, col, fog);
+  } else {
+    float vignette = 1.0 - length(uv) * 0.5;
+    col = u_bg * vignette;
+    float glow = exp(-length(uv) * 2.0);
+    col += u_primary * glow * 0.05;
+  }
+
+  col = pow(col, vec3(0.9));
+  fragColor = vec4(col, 1.0);
+}`;
+
+function createShader(type, source) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, source);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error(gl.getShaderInfoLog(s));
+    gl.deleteShader(s);
+    return null;
+  }
+  return s;
+}
+
+const vs = createShader(gl.VERTEX_SHADER, vsSource);
+const fs = createShader(gl.FRAGMENT_SHADER, fsSource);
+const program = gl.createProgram();
+gl.attachShader(program, vs);
+gl.attachShader(program, fs);
+gl.linkProgram(program);
+gl.useProgram(program);
+
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+const loc = gl.getAttribLocation(program, 'a_position');
+gl.enableVertexAttribArray(loc);
+gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+const uRes = gl.getUniformLocation(program, 'u_resolution');
+const uTime = gl.getUniformLocation(program, 'u_time');
+const uPrimary = gl.getUniformLocation(program, 'u_primary');
+const uSecondary = gl.getUniformLocation(program, 'u_secondary');
+const uTertiary = gl.getUniformLocation(program, 'u_tertiary');
+const uAccent = gl.getUniformLocation(program, 'u_accent');
+const uBg = gl.getUniformLocation(program, 'u_bg');
+
+function render(time) {
+  Object.keys(currentPalette).forEach(k=>{currentPalette[k]=lerpColor(currentPalette[k],targetPalette[k],0.03);});
+  const t = time * 0.001;
+  gl.uniform2f(uRes, canvas.width, canvas.height);
+  gl.uniform1f(uTime, t);
+  const p = hexToVec3(currentPalette.primary);
+  const s = hexToVec3(currentPalette.secondary);
+  const tr = hexToVec3(currentPalette.tertiary);
+  const a = hexToVec3(currentPalette.accent);
+  const bg = hexToVec3(currentPalette.background);
+  gl.uniform3f(uPrimary, p[0], p[1], p[2]);
+  gl.uniform3f(uSecondary, s[0], s[1], s[2]);
+  gl.uniform3f(uTertiary, tr[0], tr[1], tr[2]);
+  gl.uniform3f(uAccent, a[0], a[1], a[2]);
+  gl.uniform3f(uBg, bg[0], bg[1], bg[2]);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+</script>
+</body>
+</html>

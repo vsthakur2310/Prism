@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+  * { margin: 0; padding: 0; }
+  body { background: #050508; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<script>
+const PALETTE = {primary:'#7c3aed',secondary:'#06b6d4',tertiary:'#f0abfc',accent:'#84cc16',background:'#050508'};
+let targetPalette = {...PALETTE};
+let currentPalette = {...PALETTE};
+function lerpColor(a,b,t){const pa=parseInt,r=pa(a.slice(1,3),16),g=pa(a.slice(3,5),16),bl=pa(a.slice(5,7),16),r2=pa(b.slice(1,3),16),g2=pa(b.slice(3,5),16),b2=pa(b.slice(5,7),16);const rr=Math.round(r+(r2-r)*t),gg=Math.round(g+(g2-g)*t),bb=Math.round(bl+(b2-bl)*t);return '#'+[rr,gg,bb].map(x=>Math.max(0,Math.min(255,x)).toString(16).padStart(2,'0')).join('');}
+function applyPalette(c){targetPalette={primary:c[0],secondary:c[1],tertiary:c[2],accent:c[3],background:c[4]};}
+window.addEventListener('message',e=>{if(e.data&&e.data.type==='palette')applyPalette(e.data.colors);});
+function hexToVec3(hex){const r=parseInt(hex.slice(1,3),16)/255,g=parseInt(hex.slice(3,5),16)/255,b=parseInt(hex.slice(5,7),16)/255;return[r,g,b];}
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let W, H;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+const BLOCK_W = 100;
+const BLOCK_H = 70;
+const LINK_W = 40;
+const colorKeys = ['primary', 'secondary', 'tertiary', 'accent'];
+
+function randomHex(len) {
+  const chars = '0123456789abcdef';
+  let s = '';
+  for (let i = 0; i < len; i++) s += chars[Math.floor(Math.random() * 16)];
+  return s;
+}
+
+class Block {
+  constructor(index) {
+    this.index = index;
+    this.hash = randomHex(8);
+    this.prevHash = '';
+    this.nonce = randomHex(4);
+    this.colorIdx = index % colorKeys.length;
+    this.appearProgress = 0;
+    this.hashGrid = [];
+    for (let r = 0; r < 4; r++) {
+      const row = [];
+      for (let c = 0; c < 6; c++) {
+        row.push(Math.random());
+      }
+      this.hashGrid.push(row);
+    }
+  }
+}
+
+let blocks = [new Block(0)];
+blocks[0].prevHash = '00000000';
+blocks[0].appearProgress = 1;
+
+let scrollX = 0;
+let lastBlockTime = 0;
+const BLOCK_INTERVAL = 2000;
+
+function addBlock() {
+  const prev = blocks[blocks.length - 1];
+  const b = new Block(blocks.length);
+  b.prevHash = prev.hash;
+  blocks.push(b);
+  if (blocks.length > 50) {
+    blocks.shift();
+    for (let i = 0; i < blocks.length; i++) blocks[i].index = i;
+  }
+}
+
+function getBlockX(i) {
+  return 80 + i * (BLOCK_W + LINK_W);
+}
+
+function drawBlock(block, x, y, progress) {
+  const alpha = Math.min(1, progress);
+  const scale = 0.5 + progress * 0.5;
+  const bw = BLOCK_W * scale;
+  const bh = BLOCK_H * scale;
+  const bx = x - bw / 2;
+  const by = y - bh / 2;
+
+  const color = currentPalette[colorKeys[block.colorIdx]];
+
+  ctx.globalAlpha = alpha * 0.15;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 20;
+  ctx.fillStyle = color;
+  ctx.fillRect(bx - 5, by - 5, bw + 10, bh + 10);
+  ctx.shadowBlur = 0;
+
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(bx, by, bw, bh);
+
+  ctx.fillStyle = currentPalette.background + 'e0';
+  ctx.fillRect(bx, by, bw, bh);
+
+  const cellW = bw / 6;
+  const cellH = (bh - 20) / 4;
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 6; c++) {
+      const v = block.hashGrid[r][c];
+      const intensity = Math.floor(v * 255).toString(16).padStart(2, '0');
+      ctx.fillStyle = color.slice(0, 5) + intensity;
+      ctx.globalAlpha = alpha * 0.4;
+      ctx.fillRect(bx + c * cellW + 1, by + 18 + r * cellH + 1, cellW - 2, cellH - 2);
+    }
+  }
+
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = color;
+  ctx.font = '8px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('#' + block.hash, x, by + 12);
+
+  ctx.globalAlpha = 1;
+}
+
+function drawLink(x1, x2, y, progress) {
+  if (progress <= 0) return;
+  const midX = (x1 + x2) / 2;
+  const drawX = x1 + (x2 - x1) * Math.min(1, progress);
+
+  ctx.strokeStyle = currentPalette.secondary + '80';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.moveTo(x1, y);
+  ctx.lineTo(drawX, y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  if (progress >= 0.5) {
+    const arrowX = drawX;
+    ctx.fillStyle = currentPalette.secondary;
+    ctx.beginPath();
+    ctx.moveTo(arrowX, y - 4);
+    ctx.lineTo(arrowX + 6, y);
+    ctx.lineTo(arrowX, y + 4);
+    ctx.fill();
+  }
+}
+
+function render(time) {
+  Object.keys(currentPalette).forEach(k => { currentPalette[k] = lerpColor(currentPalette[k], targetPalette[k], 0.03); });
+
+  ctx.fillStyle = currentPalette.background;
+  ctx.fillRect(0, 0, W, H);
+
+  if (time - lastBlockTime > BLOCK_INTERVAL) {
+    addBlock();
+    lastBlockTime = time;
+  }
+
+  for (const b of blocks) {
+    b.appearProgress = Math.min(1, b.appearProgress + 0.02);
+  }
+
+  const lastBlock = blocks[blocks.length - 1];
+  const targetScroll = -(getBlockX(lastBlock.index) - W / 2);
+  scrollX += (targetScroll - scrollX) * 0.04;
+
+  const y = H / 2;
+
+  ctx.save();
+  ctx.translate(scrollX, 0);
+
+  for (let i = 1; i < blocks.length; i++) {
+    const x1 = getBlockX(i - 1) + BLOCK_W / 2;
+    const x2 = getBlockX(i) - BLOCK_W / 2;
+    drawLink(x1, x2, y, blocks[i].appearProgress);
+  }
+
+  for (const block of blocks) {
+    const x = getBlockX(block.index);
+    drawBlock(block, x, y, block.appearProgress);
+  }
+
+  ctx.restore();
+
+  ctx.globalAlpha = 0.5;
+  ctx.fillStyle = currentPalette.tertiary;
+  ctx.font = '11px monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText('blocks: ' + blocks.length, 16, 24);
+  ctx.fillText('latest: 0x' + blocks[blocks.length - 1].hash, 16, 40);
+  ctx.globalAlpha = 1;
+
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+</script>
+</body>
+</html>

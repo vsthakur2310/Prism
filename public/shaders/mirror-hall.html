@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+  * { margin: 0; padding: 0; }
+  body { background: #050508; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<script>
+const PALETTE = {primary:'#7c3aed',secondary:'#06b6d4',tertiary:'#f0abfc',accent:'#84cc16',background:'#050508'};
+let targetPalette = {...PALETTE};
+let currentPalette = {...PALETTE};
+function lerpColor(a,b,t){const pa=parseInt,r=pa(a.slice(1,3),16),g=pa(a.slice(3,5),16),bl=pa(a.slice(5,7),16),r2=pa(b.slice(1,3),16),g2=pa(b.slice(3,5),16),b2=pa(b.slice(5,7),16);const rr=Math.round(r+(r2-r)*t),gg=Math.round(g+(g2-g)*t),bb=Math.round(bl+(b2-bl)*t);return '#'+[rr,gg,bb].map(x=>Math.max(0,Math.min(255,x)).toString(16).padStart(2,'0')).join('');}
+function applyPalette(c){targetPalette={primary:c[0],secondary:c[1],tertiary:c[2],accent:c[3],background:c[4]};}
+window.addEventListener('message',e=>{if(e.data&&e.data.type==='palette')applyPalette(e.data.colors);});
+function hexToVec3(hex){const r=parseInt(hex.slice(1,3),16)/255,g=parseInt(hex.slice(3,5),16)/255,b=parseInt(hex.slice(5,7),16)/255;return[r,g,b];}
+
+const canvas = document.getElementById('canvas');
+const gl = canvas.getContext('webgl2');
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+window.addEventListener('resize', resize);
+resize();
+
+let mouse = [0.5, 0.5];
+canvas.addEventListener('mousemove', e => {
+  mouse[0] = e.clientX / canvas.width;
+  mouse[1] = 1.0 - e.clientY / canvas.height;
+});
+
+const vsSource = `#version 300 es
+in vec2 a_pos;
+out vec2 v_uv;
+void main(){
+  v_uv = a_pos * 0.5 + 0.5;
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}`;
+
+const fsSource = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 fragColor;
+uniform float u_time;
+uniform vec2 u_resolution;
+uniform vec2 u_mouse;
+uniform vec3 u_primary;
+uniform vec3 u_secondary;
+uniform vec3 u_tertiary;
+uniform vec3 u_accent;
+uniform vec3 u_bg;
+
+float sdBox(vec3 p, vec3 b) {
+  vec3 q = abs(p) - b;
+  return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
+}
+
+vec3 getNormal(vec3 p, vec3 boxSize) {
+  vec3 ap = abs(p);
+  if (ap.x > boxSize.x - 0.01) return vec3(sign(p.x), 0.0, 0.0);
+  if (ap.y > boxSize.y - 0.01) return vec3(0.0, sign(p.y), 0.0);
+  return vec3(0.0, 0.0, sign(p.z));
+}
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy - u_resolution * 0.5) / u_resolution.y;
+
+  float camAngle = u_time * 0.15 + u_mouse.x * 2.0;
+  float camPitch = (u_mouse.y - 0.5) * 0.5;
+  vec3 ro = vec3(sin(camAngle) * 0.3, camPitch * 0.5, u_time * 2.0);
+  vec3 forward = normalize(vec3(sin(camAngle + 1.5708) * 0.3, 0.0, 1.0));
+  vec3 right = normalize(cross(forward, vec3(0.0, 1.0, 0.0)));
+  vec3 up = cross(right, forward);
+  vec3 rd = normalize(forward + uv.x * right + uv.y * up);
+
+  vec3 boxSize = vec3(1.5, 1.0, 50.0);
+  vec3 col = u_bg;
+  float totalAtten = 1.0;
+
+  vec3 p = ro;
+  vec3 d = rd;
+
+  for (int bounce = 0; bounce < 8; bounce++) {
+    float tMin = 1e10;
+    // Ray-box intersection from inside
+    vec3 invD = 1.0 / d;
+    vec3 t1 = (-boxSize - p) * invD;
+    vec3 t2 = (boxSize - p) * invD;
+    vec3 tFar = max(t1, t2);
+    tMin = min(tFar.x, min(tFar.y, tFar.z));
+
+    if (tMin < 0.001) break;
+
+    vec3 hitP = p + d * tMin;
+    vec3 n = getNormal(hitP, boxSize);
+
+    // Neon edge glow
+    vec3 edgeCheck = abs(hitP) / boxSize;
+    float edgeDist = 1.0;
+    if (abs(n.x) > 0.5) {
+      edgeDist = min(1.0 - edgeCheck.y, 1.0 - edgeCheck.z);
+    } else if (abs(n.y) > 0.5) {
+      edgeDist = min(1.0 - edgeCheck.x, 1.0 - edgeCheck.z);
+    } else {
+      edgeDist = min(1.0 - edgeCheck.x, 1.0 - edgeCheck.y);
+    }
+
+    float neonIntensity = exp(-edgeDist * 8.0) * 1.5;
+
+    // Alternate neon colors per bounce
+    vec3 neonCol;
+    if (bounce % 3 == 0) neonCol = u_primary;
+    else if (bounce % 3 == 1) neonCol = u_secondary;
+    else neonCol = u_tertiary;
+
+    // Floor pattern
+    float pattern = 0.0;
+    if (abs(n.y) > 0.5) {
+      vec2 grid = fract(hitP.xz * 0.5);
+      pattern = step(0.48, grid.x) + step(0.48, grid.y);
+      pattern = min(pattern, 1.0);
+    }
+
+    // Window lights on walls
+    if (abs(n.x) > 0.5) {
+      vec2 wc = fract(vec2(hitP.z * 0.3, hitP.y * 0.5 + 0.5));
+      float win = step(0.15, wc.x) * step(wc.x, 0.85) * step(0.15, wc.y) * step(wc.y, 0.85);
+      float winGlow = win * 0.3;
+      col += totalAtten * u_accent * winGlow;
+    }
+
+    col += totalAtten * neonCol * neonIntensity;
+    col += totalAtten * u_primary * pattern * 0.15;
+
+    // Reflect
+    d = reflect(d, n);
+    p = hitP + n * 0.01;
+    totalAtten *= 0.75;
+
+    if (totalAtten < 0.01) break;
+  }
+
+  // Fog
+  float depth = length(p - ro);
+  col = mix(col, u_bg, 1.0 - exp(-depth * 0.015));
+
+  col = pow(col, vec3(0.85));
+  fragColor = vec4(col, 1.0);
+}`;
+
+function createShader(type, source) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, source);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error(gl.getShaderInfoLog(s));
+  }
+  return s;
+}
+
+const vs = createShader(gl.VERTEX_SHADER, vsSource);
+const fs = createShader(gl.FRAGMENT_SHADER, fsSource);
+const prog = gl.createProgram();
+gl.attachShader(prog, vs);
+gl.attachShader(prog, fs);
+gl.linkProgram(prog);
+gl.useProgram(prog);
+
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+const aPos = gl.getAttribLocation(prog, 'a_pos');
+gl.enableVertexAttribArray(aPos);
+gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+const uTime = gl.getUniformLocation(prog, 'u_time');
+const uRes = gl.getUniformLocation(prog, 'u_resolution');
+const uMouse = gl.getUniformLocation(prog, 'u_mouse');
+const uPrimary = gl.getUniformLocation(prog, 'u_primary');
+const uSecondary = gl.getUniformLocation(prog, 'u_secondary');
+const uTertiary = gl.getUniformLocation(prog, 'u_tertiary');
+const uAccent = gl.getUniformLocation(prog, 'u_accent');
+const uBg = gl.getUniformLocation(prog, 'u_bg');
+
+function render(t) {
+  Object.keys(currentPalette).forEach(k=>{currentPalette[k]=lerpColor(currentPalette[k],targetPalette[k],0.03);});
+  const time = t * 0.001;
+  gl.uniform1f(uTime, time);
+  gl.uniform2f(uRes, canvas.width, canvas.height);
+  gl.uniform2f(uMouse, mouse[0], mouse[1]);
+  const p = hexToVec3(currentPalette.primary);
+  const s = hexToVec3(currentPalette.secondary);
+  const tr = hexToVec3(currentPalette.tertiary);
+  const a = hexToVec3(currentPalette.accent);
+  const bg = hexToVec3(currentPalette.background);
+  gl.uniform3f(uPrimary, p[0], p[1], p[2]);
+  gl.uniform3f(uSecondary, s[0], s[1], s[2]);
+  gl.uniform3f(uTertiary, tr[0], tr[1], tr[2]);
+  gl.uniform3f(uAccent, a[0], a[1], a[2]);
+  gl.uniform3f(uBg, bg[0], bg[1], bg[2]);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+</script>
+</body>
+</html>

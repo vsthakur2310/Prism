@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+  * { margin: 0; padding: 0; }
+  body { background: #050508; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<script>
+const PALETTE = {primary:'#7c3aed',secondary:'#06b6d4',tertiary:'#f0abfc',accent:'#84cc16',background:'#050508'};
+let targetPalette = {...PALETTE};
+let currentPalette = {...PALETTE};
+function lerpColor(a,b,t){const pa=parseInt,r=pa(a.slice(1,3),16),g=pa(a.slice(3,5),16),bl=pa(a.slice(5,7),16),r2=pa(b.slice(1,3),16),g2=pa(b.slice(3,5),16),b2=pa(b.slice(5,7),16);const rr=Math.round(r+(r2-r)*t),gg=Math.round(g+(g2-g)*t),bb=Math.round(bl+(b2-bl)*t);return '#'+[rr,gg,bb].map(x=>Math.max(0,Math.min(255,x)).toString(16).padStart(2,'0')).join('');}
+function applyPalette(c){targetPalette={primary:c[0],secondary:c[1],tertiary:c[2],accent:c[3],background:c[4]};}
+window.addEventListener('message',e=>{if(e.data&&e.data.type==='palette')applyPalette(e.data.colors);});
+function hexToVec3(hex){const r=parseInt(hex.slice(1,3),16)/255,g=parseInt(hex.slice(3,5),16)/255,b=parseInt(hex.slice(5,7),16)/255;return[r,g,b];}
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+const BAYER4 = [
+  [ 0, 8, 2,10],
+  [12, 4,14, 6],
+  [ 3,11, 1, 9],
+  [15, 7,13, 5]
+].map(row => row.map(v => v / 16.0));
+
+const PIXEL_SIZE = 3;
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+function hexToRgbArr(hex) {
+  return [parseInt(hex.slice(1,3),16), parseInt(hex.slice(3,5),16), parseInt(hex.slice(5,7),16)];
+}
+
+function colorDistance(a, b) {
+  const dr = a[0]-b[0], dg = a[1]-b[1], db = a[2]-b[2];
+  return dr*dr + dg*dg + db*db;
+}
+
+function nearestPaletteColor(r, g, b, palette) {
+  let best = 0, bestDist = Infinity;
+  for (let i = 0; i < palette.length; i++) {
+    const d = colorDistance([r,g,b], palette[i]);
+    if (d < bestDist) { bestDist = d; best = i; }
+  }
+  return palette[best];
+}
+
+function noise2d(x, y) {
+  let n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return n - Math.floor(n);
+}
+
+function fbm(x, y) {
+  let v = 0, a = 0.5;
+  for (let i = 0; i < 4; i++) {
+    v += a * noise2d(x, y);
+    x *= 2.0; y *= 2.0; a *= 0.5;
+  }
+  return v;
+}
+
+function render(t) {
+  Object.keys(currentPalette).forEach(k=>{currentPalette[k]=lerpColor(currentPalette[k],targetPalette[k],0.03);});
+
+  const s = t * 0.001;
+  const w = canvas.width;
+  const h = canvas.height;
+
+  const paletteColors = [
+    hexToRgbArr(currentPalette.background),
+    hexToRgbArr(currentPalette.primary),
+    hexToRgbArr(currentPalette.secondary),
+    hexToRgbArr(currentPalette.tertiary)
+  ];
+
+  const imgData = ctx.createImageData(w, h);
+  const data = imgData.data;
+
+  const pw = Math.ceil(w / PIXEL_SIZE);
+  const ph = Math.ceil(h / PIXEL_SIZE);
+
+  for (let py = 0; py < ph; py++) {
+    for (let px = 0; px < pw; px++) {
+      const nx = px / pw;
+      const ny = py / ph;
+
+      const f1 = fbm(nx * 4.0 + s * 0.3, ny * 4.0 + s * 0.2);
+      const f2 = fbm(nx * 6.0 - s * 0.4, ny * 3.0 + s * 0.5);
+      const f3 = Math.sin(nx * 8.0 + s) * Math.cos(ny * 6.0 - s * 0.7) * 0.5 + 0.5;
+
+      const blend = f1 * 0.4 + f2 * 0.35 + f3 * 0.25;
+
+      let r, g, b;
+      const bg = paletteColors[0];
+      const p1 = paletteColors[1];
+      const p2 = paletteColors[2];
+      const p3 = paletteColors[3];
+
+      if (blend < 0.33) {
+        const lt = blend / 0.33;
+        r = bg[0] + (p1[0] - bg[0]) * lt;
+        g = bg[1] + (p1[1] - bg[1]) * lt;
+        b = bg[2] + (p1[2] - bg[2]) * lt;
+      } else if (blend < 0.66) {
+        const lt = (blend - 0.33) / 0.33;
+        r = p1[0] + (p2[0] - p1[0]) * lt;
+        g = p1[1] + (p2[1] - p1[1]) * lt;
+        b = p1[2] + (p2[2] - p1[2]) * lt;
+      } else {
+        const lt = (blend - 0.66) / 0.34;
+        r = p2[0] + (p3[0] - p2[0]) * lt;
+        g = p2[1] + (p3[1] - p2[1]) * lt;
+        b = p2[2] + (p3[2] - p2[2]) * lt;
+      }
+
+      const bx = px % 4;
+      const by = py % 4;
+      const threshold = BAYER4[by][bx];
+
+      const brightness = (r + g + b) / (3 * 255);
+      const dithered = brightness + (threshold - 0.5) * 0.35;
+
+      const mapped = nearestPaletteColor(
+        Math.max(0, Math.min(255, r + (threshold - 0.5) * 80)),
+        Math.max(0, Math.min(255, g + (threshold - 0.5) * 80)),
+        Math.max(0, Math.min(255, b + (threshold - 0.5) * 80)),
+        paletteColors
+      );
+
+      const startX = px * PIXEL_SIZE;
+      const startY = py * PIXEL_SIZE;
+      for (let dy = 0; dy < PIXEL_SIZE && startY + dy < h; dy++) {
+        for (let dx = 0; dx < PIXEL_SIZE && startX + dx < w; dx++) {
+          const idx = ((startY + dy) * w + (startX + dx)) * 4;
+          data[idx] = mapped[0];
+          data[idx + 1] = mapped[1];
+          data[idx + 2] = mapped[2];
+          data[idx + 3] = 255;
+        }
+      }
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
