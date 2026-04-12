@@ -20,11 +20,11 @@ export default function GlobalColorDock() {
     return () => document.removeEventListener('mousedown', handler);
   }, [expanded]);
 
-  const modes: { id: typeof mode; label: string; desc: string }[] = [
-    { id: 'spectrum', label: 'Spectrum', desc: 'Default neon palette' },
-    { id: 'mono', label: 'Mono', desc: 'Single-hue tints' },
-    { id: 'brand', label: 'Brand', desc: 'Synced URL palette' },
-    { id: 'random', label: 'Random', desc: 'Distinct colors' },
+  const modes: { id: typeof mode; label: string }[] = [
+    { id: 'spectrum', label: 'Spectrum' },
+    { id: 'mono', label: 'Mono' },
+    { id: 'brand', label: 'Brand' },
+    { id: 'random', label: 'Random' },
   ];
 
   const handleModeSelect = (m: typeof mode) => {
@@ -41,39 +41,24 @@ export default function GlobalColorDock() {
   return (
     <div ref={panelRef} className="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-2">
       {expanded && (
-        <div
-          className="animate-[fadeSlideIn_0.15s_ease-out_both] rounded-xl bg-[var(--prism-surface-raised)] p-3"
-          style={{
-            boxShadow: '0 0 0 1px rgba(255,255,255,0.06), 0 12px 40px -8px rgba(0,0,0,0.7)',
-          }}
-        >
-          <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--prism-text-muted)]/50">
-            Color Mode
-          </div>
-          <div className="flex flex-col gap-px">
+        <div className="animate-[fadeSlideIn_0.15s_ease-out_both] rounded-xl border border-[var(--prism-border)] bg-[var(--prism-surface-raised)] p-2 shadow-xl shadow-black/40">
+          <div className="flex flex-col gap-0.5">
             {modes.map((m) => (
               <button
                 key={m.id}
                 onClick={() => handleModeSelect(m.id)}
-                className={`flex items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-[background-color,color] duration-100 ${
+                className={`rounded-lg px-4 py-2 text-left text-sm transition-colors ${
                   mode === m.id
-                    ? 'bg-white/[0.06] text-[var(--prism-text)]'
-                    : 'text-[var(--prism-text-muted)] hover:bg-white/[0.03] hover:text-[var(--prism-text)]'
+                    ? 'bg-[var(--prism-accent)]/10 font-medium text-[var(--prism-accent)]'
+                    : 'text-[var(--prism-text-muted)] hover:bg-[var(--prism-surface)] hover:text-[var(--prism-text)]'
                 }`}
-                style={{ minWidth: '160px' }}
               >
-                <div>
-                  <div className="text-[13px] font-medium">{m.label}</div>
-                  <div className="text-[10px] opacity-40">{m.desc}</div>
-                </div>
+                {m.label}
               </button>
             ))}
           </div>
           {mode === 'mono' && (
-            <div
-              className="mt-2 flex items-center gap-2 pt-2"
-              style={{ boxShadow: 'inset 0 1px 0 0 rgba(255,255,255,0.04)' }}
-            >
+            <div className="mt-1 flex items-center gap-2 border-t border-[var(--prism-border)] px-2 pt-2">
               <input
                 type="color"
                 value={monoBase}
@@ -91,13 +76,15 @@ export default function GlobalColorDock() {
 
       <button
         onClick={() => setExpanded(!expanded)}
-        className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--prism-surface-raised)] transition-[transform,box-shadow] duration-150 hover:scale-105"
-        style={{ boxShadow: '0 0 0 1px rgba(255,255,255,0.06), 0 4px 12px rgba(0,0,0,0.4)' }}
+        className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--prism-border)] bg-[var(--prism-surface-raised)] transition-[border-color] hover:border-[var(--prism-accent)]"
         title="Color Mode"
         aria-label="Toggle color mode picker"
         aria-expanded={expanded}
       >
-        <span className="text-gradient-spectrum text-xs font-bold">{'\u25C6'}</span>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+          <circle cx="8" cy="8" r="3" fill="var(--prism-accent)" />
+          <circle cx="8" cy="8" r="6" stroke="var(--prism-accent)" strokeWidth="1" opacity="0.3" />
+        </svg>
       </button>
     </div>
   );

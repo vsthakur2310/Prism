@@ -50,102 +50,96 @@ export default function ExplorePage() {
     setSort('newest');
   }, []);
 
-  const views: { id: ViewMode; label: string }[] = [
-    { id: 'masonry', label: 'Grid' },
-    { id: 'bento', label: 'Bento' },
-    { id: 'carousel', label: 'Fullscreen' },
-    { id: 'list', label: 'List' },
+  const views: { id: ViewMode; label: string; icon: string }[] = [
+    { id: 'masonry', label: 'Grid', icon: 'M3 3h4v4H3V3zm6 0h4v4H9V3zm6 0h4v4h-4V3zM3 9h4v4H3V9zm6 0h4v4H9V9zm6 0h4v4h-4V9z' },
+    { id: 'bento', label: 'Bento', icon: 'M3 3h8v8H3V3zm10 0h6v4h-6V3zm0 6h6v8h-6V6zM3 13h8v4H3v-4z' },
+    { id: 'carousel', label: 'Full', icon: 'M2 4h16v12H2V4zm4 2v8m8-8v8' },
+    { id: 'list', label: 'List', icon: 'M3 5h14M3 10h14M3 15h14' },
   ];
 
   return (
-    <div className="flex min-h-screen pt-12">
+    <div className="flex min-h-screen pt-14">
+      {/* Sidebar */}
       {sidebarOpen && (
-        <aside
-          className="sticky top-12 hidden h-[calc(100vh-3rem)] w-52 flex-shrink-0 overflow-y-auto p-4 scrollbar-none lg:block"
-          style={{ boxShadow: 'inset -1px 0 0 0 rgba(255,255,255,0.04)' }}
-        >
-          <FilterSection title="Technique">
-            <FilterButton active={techniqueFilter === 'all'} onClick={() => setTechniqueFilter('all')}>All</FilterButton>
-            {TECHNIQUES.map((t) => (
-              <FilterButton key={t} active={techniqueFilter === t} onClick={() => setTechniqueFilter(t)}>{t}</FilterButton>
-            ))}
-          </FilterSection>
+        <aside className="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-60 flex-shrink-0 overflow-y-auto border-r border-[var(--prism-border)] bg-[var(--prism-bg)] scrollbar-none lg:block">
+          <div className="p-5">
+            <FilterSection title="Technique">
+              <FilterChip active={techniqueFilter === 'all'} onClick={() => setTechniqueFilter('all')}>All</FilterChip>
+              {TECHNIQUES.map((t) => (
+                <FilterChip key={t} active={techniqueFilter === t} onClick={() => setTechniqueFilter(t)}>{t}</FilterChip>
+              ))}
+            </FilterSection>
 
-          <FilterSection title="Category">
-            <FilterButton active={categoryFilter === 'all'} onClick={() => setCategoryFilter('all')}>All</FilterButton>
-            {CATEGORIES.map((c) => (
-              <FilterButton key={c} active={categoryFilter === c} onClick={() => setCategoryFilter(c)}>{c}</FilterButton>
-            ))}
-          </FilterSection>
+            <FilterSection title="Category">
+              <FilterChip active={categoryFilter === 'all'} onClick={() => setCategoryFilter('all')}>All</FilterChip>
+              {CATEGORIES.map((c) => (
+                <FilterChip key={c} active={categoryFilter === c} onClick={() => setCategoryFilter(c)}>{c}</FilterChip>
+              ))}
+            </FilterSection>
 
-          <FilterSection title="Complexity">
-            <FilterButton active={complexityFilter === 'all'} onClick={() => setComplexityFilter('all')}>All</FilterButton>
-            {COMPLEXITIES.map((c) => (
-              <FilterButton key={c} active={complexityFilter === c} onClick={() => setComplexityFilter(c)} className="capitalize">{c}</FilterButton>
-            ))}
-          </FilterSection>
+            <FilterSection title="Complexity">
+              <FilterChip active={complexityFilter === 'all'} onClick={() => setComplexityFilter('all')}>All</FilterChip>
+              {COMPLEXITIES.map((c) => (
+                <FilterChip key={c} active={complexityFilter === c} onClick={() => setComplexityFilter(c)} className="capitalize">{c}</FilterChip>
+              ))}
+            </FilterSection>
 
-          <FilterSection title="Interactive">
-            <FilterButton active={interactiveFilter === 'all'} onClick={() => setInteractiveFilter('all')}>All</FilterButton>
-            {INTERACTIONS.map((i) => (
-              <FilterButton key={i} active={interactiveFilter === i} onClick={() => setInteractiveFilter(i)} className="capitalize">{i}</FilterButton>
-            ))}
-          </FilterSection>
+            <FilterSection title="Interactive">
+              <FilterChip active={interactiveFilter === 'all'} onClick={() => setInteractiveFilter('all')}>All</FilterChip>
+              {INTERACTIONS.map((i) => (
+                <FilterChip key={i} active={interactiveFilter === i} onClick={() => setInteractiveFilter(i)} className="capitalize">{i}</FilterChip>
+              ))}
+            </FilterSection>
 
-          <FilterSection title="Sort">
-            {([
-              ['newest', 'Newest First'],
-              ['complex', 'Most Complex'],
-              ['alpha', 'Alphabetical'],
-              ['random', 'Shuffle'],
-            ] as [SortMode, string][]).map(([s, label]) => (
-              <FilterButton key={s} active={sort === s} onClick={() => setSort(s)}>{label}</FilterButton>
-            ))}
-          </FilterSection>
+            <FilterSection title="Sort">
+              {([
+                ['newest', 'Newest'],
+                ['complex', 'Complex'],
+                ['alpha', 'A → Z'],
+                ['random', 'Shuffle'],
+              ] as [SortMode, string][]).map(([s, label]) => (
+                <FilterChip key={s} active={sort === s} onClick={() => setSort(s)}>{label}</FilterChip>
+              ))}
+            </FilterSection>
 
-          {activeFilterCount > 0 && (
-            <button
-              onClick={clearFilters}
-              className="mt-3 w-full rounded-lg py-2 text-xs text-[var(--prism-text-muted)] transition-[color] duration-150 hover:text-[var(--prism-text)]"
-              style={{ boxShadow: 'var(--shadow-border)' }}
-            >
-              Clear {activeFilterCount} filter{activeFilterCount > 1 ? 's' : ''}
-            </button>
-          )}
+            {activeFilterCount > 0 && (
+              <button
+                onClick={clearFilters}
+                className="mt-2 w-full rounded-lg py-2 text-xs text-[var(--prism-text-muted)] transition-colors hover:text-[var(--prism-text)]"
+              >
+                Clear {activeFilterCount} filter{activeFilterCount > 1 ? 's' : ''}
+              </button>
+            )}
+          </div>
         </aside>
       )}
 
+      {/* Main content */}
       <div className="flex-1">
-        <div
-          className="sticky top-12 z-30 flex items-center justify-between bg-[var(--prism-bg)]/95 px-5 py-2 backdrop-blur-sm"
-          style={{ boxShadow: 'inset 0 -1px 0 0 rgba(255,255,255,0.04)' }}
-        >
+        {/* Toolbar */}
+        <div className="sticky top-14 z-30 flex items-center justify-between border-b border-[var(--prism-border)] bg-[var(--prism-bg)]/95 px-5 py-2.5 backdrop-blur-md">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setSidebarOpen(!sidebarOpen)}
-              className="hidden rounded-md p-1.5 text-[var(--prism-text-muted)] transition-[color] duration-150 hover:text-[var(--prism-text)] lg:block"
-              aria-label="Toggle sidebar"
+              className="hidden rounded-md p-1.5 text-[var(--prism-text-muted)] transition-colors hover:text-[var(--prism-text)] lg:block"
+              aria-label="Toggle filters"
             >
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
                 <path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
               </svg>
             </button>
-            <span className="text-[13px] tabular-nums text-[var(--prism-text-muted)]">
-              <span className="text-[var(--prism-text)]">{filtered.length}</span> shaders
+            <span className="text-sm text-[var(--prism-text-muted)]">
+              <span className="font-medium text-[var(--prism-text)]">{filtered.length}</span> shaders
             </span>
-            {activeFilterCount > 0 && (
-              <span className="rounded-full bg-[var(--prism-accent-1)]/10 px-2 py-0.5 text-[10px] font-medium text-[var(--prism-accent-1)]">
-                {activeFilterCount} active
-              </span>
-            )}
           </div>
 
-          <div className="flex items-center gap-px rounded-lg bg-[var(--prism-surface)] p-0.5">
+          <div className="flex items-center gap-1 rounded-lg bg-[var(--prism-surface)] p-1">
             {views.map((v) => (
               <button
                 key={v.id}
                 onClick={() => setView(v.id)}
-                className={`rounded-md px-3 py-1 text-[12px] font-medium transition-[background-color,color] duration-100 ${
+                title={v.label}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                   view === v.id
                     ? 'bg-[var(--prism-surface-raised)] text-[var(--prism-text)]'
                     : 'text-[var(--prism-text-muted)] hover:text-[var(--prism-text)]'
@@ -157,7 +151,8 @@ export default function ExplorePage() {
           </div>
         </div>
 
-        <div className="py-4">
+        {/* Content */}
+        <div className="py-5">
           {view === 'masonry' && <MasonryGrid shaders={filtered} />}
           {view === 'bento' && <BentoLayout shaders={filtered} />}
           {view === 'carousel' && <CarouselView shaders={filtered} />}
@@ -170,16 +165,16 @@ export default function ExplorePage() {
 
 function FilterSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="mb-4">
-      <h3 className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--prism-text-muted)]/50">
+    <div className="mb-5">
+      <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-widest text-[var(--prism-text-muted)]/70">
         {title}
       </h3>
-      <div className="flex flex-col gap-px">{children}</div>
+      <div className="flex flex-wrap gap-1">{children}</div>
     </div>
   );
 }
 
-function FilterButton({
+function FilterChip({
   children,
   active,
   onClick,
@@ -193,12 +188,11 @@ function FilterButton({
   return (
     <button
       onClick={onClick}
-      className={`rounded-md px-2 py-1.5 text-left text-[12px] transition-[background-color,color] duration-100 ${
+      className={`rounded-md px-2.5 py-1 text-xs transition-colors ${
         active
-          ? 'bg-white/[0.06] text-[var(--prism-text)]'
-          : 'text-[var(--prism-text-muted)] hover:bg-white/[0.03] hover:text-[var(--prism-text)]'
+          ? 'bg-[var(--prism-text)] font-medium text-[var(--prism-bg)]'
+          : 'bg-[var(--prism-surface)] text-[var(--prism-text-muted)] hover:text-[var(--prism-text)]'
       } ${className}`}
-      style={{ minHeight: '30px' }}
     >
       {children}
     </button>

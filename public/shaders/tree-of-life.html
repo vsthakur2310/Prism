@@ -15,7 +15,17 @@ let targetPalette = {...PALETTE};
 let currentPalette = {...PALETTE};
 function lerpColor(a,b,t){const pa=parseInt,r=pa(a.slice(1,3),16),g=pa(a.slice(3,5),16),bl=pa(a.slice(5,7),16),r2=pa(b.slice(1,3),16),g2=pa(b.slice(3,5),16),b2=pa(b.slice(5,7),16);const rr=Math.round(r+(r2-r)*t),gg=Math.round(g+(g2-g)*t),bb=Math.round(bl+(b2-bl)*t);return '#'+[rr,gg,bb].map(x=>Math.max(0,Math.min(255,x)).toString(16).padStart(2,'0')).join('');}
 function applyPalette(c){targetPalette={primary:c[0],secondary:c[1],tertiary:c[2],accent:c[3],background:c[4]};}
-window.addEventListener('message',e=>{if(e.data&&e.data.type==='palette')applyPalette(e.data.colors);});
+let _speed=1,_paused=false,_timeScale=1,_lastFrame=0,_virtualTime=0,_zoom=1;
+window.addEventListener('message',e=>{
+if(!e.data)return;
+if(e.data.type==='palette')applyPalette(e.data.colors);
+if(e.data.type==='speed')_speed=Math.max(0,Math.min(5,e.data.value));
+if(e.data.type==='pause'){_paused=true;}
+if(e.data.type==='play'){_paused=false;_lastFrame=0;}
+if(e.data.type==='toggle'){_paused=!_paused;if(!_paused)_lastFrame=0;}
+if(e.data.type==='reset'){_speed=1;_zoom=1;_paused=false;_virtualTime=0;_lastFrame=0;targetPalette={...PALETTE};}
+if(e.data.type==='zoom')_zoom=Math.max(0.2,Math.min(5,e.data.value));
+});
 function hexToVec3(hex){const r=parseInt(hex.slice(1,3),16)/255,g=parseInt(hex.slice(3,5),16)/255,b=parseInt(hex.slice(5,7),16)/255;return[r,g,b];}
 
 const canvas = document.getElementById('canvas');
@@ -131,6 +141,11 @@ function drawBranch(cx, cy, branch, time) {
 }
 
 function render(time) {
+if(_paused){requestAnimationFrame(render);return;}
+if(_lastFrame===0)_lastFrame=time;
+_virtualTime+=(time-_lastFrame)*_speed;
+_lastFrame=time;
+time=_virtualTime;
   time *= 0.001;
   Object.keys(currentPalette).forEach(k => { currentPalette[k] = lerpColor(currentPalette[k], targetPalette[k], 0.03); });
 

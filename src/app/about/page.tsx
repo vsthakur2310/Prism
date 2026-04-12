@@ -2,16 +2,16 @@ import Link from 'next/link';
 
 export default function AboutPage() {
   return (
-    <div className="min-h-screen pt-20 pb-16">
-      <div className="mx-auto max-w-2xl px-5">
+    <div className="min-h-screen pt-24 pb-16">
+      <div className="mx-auto max-w-2xl px-6">
         <h1
-          className="text-3xl font-semibold animate-[fadeSlideIn_0.5s_ease-out_both]"
+          className="text-4xl font-bold animate-[fadeSlideIn_0.5s_ease-out_both]"
           style={{ fontFamily: 'var(--font-display)' }}
         >
           About PRISM
         </h1>
 
-        <div className="mt-6 space-y-4 text-[15px] leading-relaxed text-[var(--prism-text-muted)]">
+        <div className="mt-8 space-y-5 text-base leading-relaxed text-[var(--prism-text-muted)]">
           <p className="animate-[fadeSlideIn_0.5s_ease-out_both]" style={{ animationDelay: '80ms' }}>
             PRISM is an open-source creative engineering platform showcasing 84 fully original,
             handcrafted WebGL experiences. Every shader, every particle system, every fluid simulation
@@ -24,7 +24,7 @@ export default function AboutPage() {
             Signature Experiences.
           </p>
 
-          <h2 className="!mt-10 text-xl font-semibold text-[var(--prism-text)]" style={{ fontFamily: 'var(--font-display)' }}>
+          <h2 className="!mt-12 text-xl font-bold text-[var(--prism-text)]" style={{ fontFamily: 'var(--font-display)' }}>
             Brand Color Sync
           </h2>
           <p>
@@ -33,7 +33,7 @@ export default function AboutPage() {
             and CSS to produce five dominant colors, then broadcasts them to every shader via postMessage.
           </p>
 
-          <h2 className="!mt-10 text-xl font-semibold text-[var(--prism-text)]" style={{ fontFamily: 'var(--font-display)' }}>
+          <h2 className="!mt-12 text-xl font-bold text-[var(--prism-text)]" style={{ fontFamily: 'var(--font-display)' }}>
             Tech Stack
           </h2>
           <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
@@ -44,43 +44,40 @@ export default function AboutPage() {
             ].map((tech, i) => (
               <div
                 key={tech}
-                className="rounded-lg bg-[var(--prism-surface)] px-3 py-2 text-[13px] text-[var(--prism-text)]/80 animate-[fadeSlideIn_0.3s_ease-out_both]"
-                style={{ boxShadow: 'var(--shadow-border)', animationDelay: `${i * 30}ms` }}
+                className="rounded-lg border border-[var(--prism-border)] px-3 py-2 text-sm text-[var(--prism-text)]/80 animate-[fadeSlideIn_0.3s_ease-out_both]"
+                style={{ animationDelay: `${i * 30}ms` }}
               >
                 {tech}
               </div>
             ))}
           </div>
 
-          <h2 className="!mt-10 text-xl font-semibold text-[var(--prism-text)]" style={{ fontFamily: 'var(--font-display)' }}>
+          <h2 className="!mt-12 text-xl font-bold text-[var(--prism-text)]" style={{ fontFamily: 'var(--font-display)' }}>
             Performance
           </h2>
           <p>
-            Shaders auto-play when visible using IntersectionObserver. The gallery uses
-            virtual scrolling. Three.js scenes dispose assets on unmount.
+            Shaders auto-play when visible using IntersectionObserver with a global budget of 8 concurrent
+            WebGL contexts. Three.js scenes dispose assets on unmount.
             Target: 60fps on M2 Mac, 30fps on mid-range Android.
           </p>
 
-          <h2 className="!mt-10 text-xl font-semibold text-[var(--prism-text)]" style={{ fontFamily: 'var(--font-display)' }}>
+          <h2 className="!mt-12 text-xl font-bold text-[var(--prism-text)]" style={{ fontFamily: 'var(--font-display)' }}>
             License
           </h2>
-          <p>
-            MIT License. Use any shader in your own projects.
-          </p>
+          <p>MIT License. Use any shader in your own projects.</p>
 
-          <div className="!mt-10 flex gap-3">
+          <div className="!mt-12 flex gap-3">
             <Link
               href="/explore"
-              className="rounded-lg bg-white px-5 py-2.5 text-sm font-medium text-[#111113] transition-[opacity] duration-150 hover:opacity-90"
+              className="rounded-lg bg-[var(--prism-accent)] px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
             >
               Explore Shaders
             </Link>
             <a
-              href="https://github.com"
+              href="https://github.com/vsthakur2310/Prism"
               target="_blank"
               rel="noopener noreferrer"
-              className="rounded-lg px-5 py-2.5 text-sm font-medium text-[var(--prism-text-muted)] transition-[color] duration-150 hover:text-[var(--prism-text)]"
-              style={{ boxShadow: '0 0 0 1px rgba(255,255,255,0.08)' }}
+              className="rounded-lg border border-[var(--prism-border)] px-5 py-2.5 text-sm font-medium text-[var(--prism-text-muted)] transition-colors hover:border-[#444] hover:text-[var(--prism-text)]"
             >
               View on GitHub
             </a>

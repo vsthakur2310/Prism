@@ -14,10 +14,7 @@ export default function BrandSyncBar() {
   const { colors, setPalette, setBrandColors, setMode, resetToSpectrum } = usePaletteStore();
 
   const handleSync = async () => {
-    if (!url.trim()) {
-      inputRef.current?.focus();
-      return;
-    }
+    if (!url.trim()) { inputRef.current?.focus(); return; }
     setLoading(true);
     setError('');
     try {
@@ -29,7 +26,7 @@ export default function BrandSyncBar() {
       setMode('brand');
       setSynced(true);
     } catch {
-      setError('Could not extract palette. Check the URL and try again.');
+      setError('Could not extract palette. Try a different URL.');
     } finally {
       setLoading(false);
     }
@@ -43,51 +40,38 @@ export default function BrandSyncBar() {
   };
 
   return (
-    <div
-      className="sticky top-12 z-40 bg-[var(--prism-bg)]/95 backdrop-blur-sm"
-      style={{ boxShadow: 'inset 0 -1px 0 0 rgba(255,255,255,0.04)' }}
-    >
-      <div className="mx-auto flex max-w-7xl flex-col gap-2 px-5 py-2.5 sm:flex-row sm:items-center">
-        <div className="flex flex-1 items-center gap-2.5">
-          <span className="hidden text-[12px] text-[var(--prism-text-muted)] sm:block">
-            Brand Sync
-          </span>
+    <div className="border-b border-[var(--prism-border)] bg-[var(--prism-surface)]">
+      <div className="mx-auto flex max-w-6xl items-center gap-4 px-6 py-3">
+        <span className="hidden text-xs font-semibold uppercase tracking-widest text-[var(--prism-text-muted)] sm:block">
+          Brand Sync
+        </span>
+        <div className="flex flex-1 items-center gap-2">
           <input
             ref={inputRef}
             type="url"
-            placeholder="Paste any website URL..."
+            placeholder="Paste any website URL to sync colors..."
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && handleSync()}
-            className="flex-1 rounded-lg bg-[var(--prism-surface)] px-3 py-1.5 text-[13px] text-[var(--prism-text)] placeholder-[var(--prism-text-muted)]/40 outline-none transition-[box-shadow] duration-150 focus:shadow-[0_0_0_1px_rgba(124,58,237,0.4)]"
-            style={{ boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.06)' }}
+            className="flex-1 rounded-lg border border-[var(--prism-border)] bg-[var(--prism-bg)] px-3.5 py-2 text-sm text-[var(--prism-text)] placeholder-[var(--prism-text-muted)]/50 outline-none transition-[border-color] focus:border-[var(--prism-accent)]"
           />
           <button
             onClick={handleSync}
             disabled={loading}
-            className="flex-shrink-0 rounded-lg bg-white px-4 py-1.5 text-[13px] font-medium text-[#111113] transition-[opacity] duration-150 hover:opacity-90 disabled:opacity-40"
+            className="rounded-lg bg-[var(--prism-accent)] px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
           >
-            {loading ? (
-              <span className="flex items-center gap-1.5">
-                <span className="inline-block h-3 w-3 animate-spin rounded-full border-[1.5px] border-[#111113]/40 border-t-[#111113]" />
-                Syncing
-              </span>
-            ) : (
-              'Sync'
-            )}
+            {loading ? 'Syncing…' : 'Sync'}
           </button>
         </div>
 
-        {error && (
-          <p className="animate-[fadeSlideIn_0.3s_ease-out] text-[12px] text-rose-400">{error}</p>
-        )}
+        {error && <p className="text-xs text-red-400">{error}</p>}
 
         {synced && (
-          <div className="flex items-center gap-2.5 animate-[fadeSlideIn_0.3s_ease-out]">
+          <div className="flex items-center gap-3">
             <PaletteSwatch colors={colors as PaletteColors} />
             <button
               onClick={handleReset}
-              className="flex-shrink-0 text-[12px] text-[var(--prism-text-muted)] transition-[color] duration-150 hover:text-[var(--prism-text)]"
+              className="text-xs text-[var(--prism-text-muted)] transition-colors hover:text-[var(--prism-text)]"
             >
               Reset
             </button>

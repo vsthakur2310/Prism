@@ -22,7 +22,7 @@ export default function GlyphShaders() {
     const gl = canvas.getContext('webgl', { alpha: true, antialias: false, powerPreference: 'low-power' });
     if (!gl) return;
 
-    const W = 600, H = 140;
+    const W = 500, H = 110;
     canvas.width = W;
     canvas.height = H;
     gl.viewport(0, 0, W, H);
@@ -106,7 +106,7 @@ export default function GlyphShaders() {
 
     const draw = (now: number) => {
       id = requestAnimationFrame(draw);
-      if (now - lastFrame < 33) return; // cap ~30fps for glyph — it's decorative
+      if (now - lastFrame < 50) return;
       lastFrame = now;
       gl.uniform1f(uTime, (now - start) * 0.001);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -126,18 +126,17 @@ export default function GlyphShaders() {
     <div className="relative flex items-center justify-center">
       <canvas
         ref={canvasRef}
-        className="h-[140px] w-[600px] max-w-[90vw]"
-        width={600}
-        height={140}
+        className="h-[110px] w-[500px] max-w-[90vw]"
+        width={500}
+        height={110}
         style={{ imageRendering: 'auto' }}
       />
-      {/* Letter overlays */}
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-        <div className="flex h-[140px] w-[600px] max-w-[90vw] items-center justify-around">
+        <div className="flex h-[110px] w-[500px] max-w-[90vw] items-center justify-around">
           {LETTERS.map((letter, i) => (
             <span
               key={i}
-              className="text-[90px] font-black leading-none mix-blend-overlay sm:text-[100px]"
+              className="text-[72px] font-black leading-none mix-blend-overlay sm:text-[80px]"
               style={{
                 fontFamily: 'var(--font-display)',
                 color: 'white',
